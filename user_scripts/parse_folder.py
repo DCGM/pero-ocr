@@ -41,7 +41,7 @@ def parse_arguments():
     parser.add_argument('--output-logit-path', help='')
     parser.add_argument('--output-alto-path', help='')
     parser.add_argument('--output-transcriptions-file-path', help='')
-    parser.add_argument('--skipp-missing-xml', action='store_true', help='Skipp images which have missing xml.')
+    parser.add_argument('--skipp-missing-xml', action='store_true', help='Skip images which have missing xml.')
 
     parser.add_argument('--word-splitters', default=None, type=str, help='Word splitters for ALTO XML export.')
 
