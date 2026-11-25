@@ -54,4 +54,7 @@ Beam search settings apply to exported TorchScript transformer models.
 | `embed_id` | no | the writing-style embedding to use: its index, or `mean` (the last one) |
 | `embed_num` | no | the number of embeddings; read, not used |
 | `max_line_width` | no | transformer: longer crops are read in overlapping parts of this width (pixels) |
+| `max_decoded_seq_length` | no | transformer: the most symbols decoded for a line, `210` if not given |
+| `token_separator` | no | transformer: the decoded symbols are joined with it, for models whose symbols are tokens of several characters (music in LMX); it must not be empty then, as the empty default stands for a model of single characters, and must not occur in any symbol of `characters`. The separator is not stored in PAGE XML. Not together with `max_line_width`, whose parts are joined character by character |
+| `prefix_tokens` | no | exported transformer: symbols of `characters` fed to the decoder before the start token, such as the dataset or direction tokens the model was trained with |
 | `output_substitution_table` | no | a dictionary of substitutions applied to the text (see [shared settings](#shared-settings)) |

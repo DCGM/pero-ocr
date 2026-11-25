@@ -19,7 +19,8 @@ of the input image, so tests can predict it:
   as likely at doubt 0.5 and more likely above, which lowers the line confidence and gives decoders a real choice.
   The CTC model is peaky like a real one: the character on the first frame of every block, blank on all others; with embedding id ``e``
   every character is shifted by ``e`` places. The transformer emits one character per block, then the
-  end-of-sequence token; with ``stop=False`` it never emits the end token.
+  end-of-sequence token; with ``stop=False`` it never emits the end token. It ignores the prefix tokens the engine
+  feeds before the start token (the json's ``prefix_tokens``), as a real model ignores its dataset tokens when reading.
 * ParseNet: the colour of a pixel says which output map it feeds (channels of the image array as the engine gets it):
   - ink (white, any pixel with mean > 0.5): a baseline at the bottom row of every block of ink, with the height of
     the block above it as the ascender and ``PARSENET_DESCENDER_RATIO`` times that as the descender, all in pixels of
@@ -149,14 +150,15 @@ class TinyTransformer(nn.Module):
 
     @torch.jit.export
     def decode_step(self, encoded: Tensor, partial: Tensor) -> Tensor:
-        """encoded T,N,3; partial N,L (starts with the start token) -> N,C logits of the next symbol: the character of
-        the next block of ink (block number L - 1), then the end of sequence."""
+        """encoded T,N,3; partial N,L (prefix tokens, the start token, the symbols decoded so far) -> N,C logits of the
+        next symbol: the character of the next block of ink, then the end of sequence. Prefix tokens are ignored."""
         encoded = encoded.float()
         ink = (encoded[:, :, 0] > 0.5).float()  # T,N
         starts = torch.cat([ink[:1], ink[1:] * (1.0 - ink[:-1])], dim=0)
         block = torch.cumsum(starts, dim=0) * ink  # T,N: 1, 2, ... on the blocks, 0 between them
-        step = partial.shape[1] - 1
-        mask = (block == float(step + 1)).float()
+        start_position = torch.argmax((partial == self.eos).long(), dim=1)  # N: the first start token
+        step = (partial.shape[1] - 1 - start_position).float()  # N: symbols decoded so far
+        mask = (block == (step + 1.0).unsqueeze(0)).float()
         count = mask.sum(0).clamp(min=1.0)
         level = torch.round((mask * encoded[:, :, 1]).sum(0) / count)
         doubt = (mask * encoded[:, :, 2]).sum(0) / count
@@ -167,7 +169,7 @@ class TinyTransformer(nn.Module):
         logits.scatter_(1, alt_ids.unsqueeze(1), (-10.0 + 40.0 * doubt).unsqueeze(1))
         logits.scatter_(1, char_ids.unsqueeze(1), torch.full_like(doubt, 10.0).unsqueeze(1))
         if self.stop:
-            done = (starts.sum(0) <= float(step)).unsqueeze(1)
+            done = (starts.sum(0) <= step).unsqueeze(1)
             logits = torch.where(done, -10.0 + 20.0 * F.one_hot(torch.full_like(char_ids, self.eos), self.n_out).float(),
                                  logits)
         return logits.to(self.dtype_holder.dtype)
