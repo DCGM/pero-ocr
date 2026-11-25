@@ -6,6 +6,7 @@ An engine does the actual work for one kind of config section: a layout method, 
 |---|---|---|---|
 | `[LAYOUT_PARSER]` | `METHOD = LAYOUT_CNN` (`LayoutExtractor` with `LayoutEngine`) | `test_layout_cnn.py`, `test_layout_engine.py` | `consistency/test_layout_cnn.py` |
 | `[LAYOUT_PARSER]` | `METHOD = LAYOUT_YOLO` (`LayoutExtractorYolo` with `LayoutEngineYolo`) | `test_layout_yolo.py` | none: its model is loaded and run by ultralytics, whose model format and results pero-ocr does not control, and the tests replace ultralytics with a fake (`test/fake_yolo.py`) |
+| `[LAYOUT_PARSER]` | `METHOD = PIANOFORM_MERGER` (`PianoformMerger` with `LayoutEngineYolo`) | `test_pianoform_merger.py` | none: as for `LAYOUT_YOLO`, the braces are found by a model ultralytics loads and runs, and the tests replace ultralytics with a fake (`test/fake_yolo.py`) |
 | `[LAYOUT_PARSER]` | `METHOD = REGION_SORTER_TRANSFORMER` (`TransformerRegionSorter`) | `test_region_sorter_transformer.py` | `consistency/test_region_sorter_transformer.py` |
 | `[LAYOUT_PARSER]` | `METHOD = REGION_SORTER_SMART` (`SmartRegionSorter`, no model) | `test_region_sorters.py` | `consistency/test_smart_sorter.py` |
 | `[LAYOUT_PARSER]` | `METHOD = REGION_SORTER_NAIVE` (`NaiveRegionSorter`) | `test_region_sorters.py` | `consistency/test_naive_sorter.py` |
