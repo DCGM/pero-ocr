@@ -9,8 +9,12 @@ import music21 as music
 
 from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
 from pero_ocr.layout_engines.layout_helpers import split_page_layout_by_categories
+from pero_ocr.layout_engines.pianoform_systems import PIANOFORM_CATEGORY, STAFF_CATEGORY
+from pero_ocr.music.lmx_exporter import lmx_systems_to_musicxml
 from pero_ocr.music.music_structures import Measure
 from pero_ocr.music.output_translator import OutputTranslator as Translator
+
+logger = logging.getLogger(__name__)
 
 
 class MusicPageExporter:
@@ -42,7 +46,7 @@ class MusicPageExporter:
         self.export_musicxml = export_musicxml
 
         self.translator = Translator(filename=self.translator_path) if translator_path else None
-        self.categories = categories if categories else ['Notový zápis']
+        self.categories = categories if categories else [STAFF_CATEGORY]
 
     def __call__(self, page_layout=None) -> None:
         if self.input_transcription_files:
@@ -60,9 +64,13 @@ class MusicPageExporter:
 
     def export_page_layout(self, page_layout: PageLayout, file_id: str = None) -> None:
         if self.export_musicxml or self.export_midi:
+            has_piano_score = self.export_pianoform_systems(page_layout, file_id)
+
             page_layout, _ = split_page_layout_by_categories(page_layout, self.categories)
             parts = self.regions_to_parts(
                 page_layout.regions)
+            if not parts and not has_piano_score:
+                print('Warning: No music lines found in page.')
             if not parts:
                 return
 
@@ -82,6 +90,38 @@ class MusicPageExporter:
 
             if self.export_midi:
                 self.export_to_midi(score, parts, file_id)
+
+    def export_pianoform_systems(self, page_layout: PageLayout, file_id: str = None) -> bool:
+        """Export the piano systems of the page (LMX transcriptions) as one piano score.
+
+        Returns False when the page has no system that could be converted.
+        """
+        systems = []
+        for region in page_layout.regions:
+            if region.category != PIANOFORM_CATEGORY:
+                continue
+            for line in region.lines:
+                if line.transcription:
+                    systems.append(line.transcription)
+        if not systems:
+            return False
+
+        musicxml = lmx_systems_to_musicxml(systems)
+        if musicxml is None:
+            return False
+
+        if self.export_musicxml:
+            musicxml_path = self.get_output_file(file_id, extension='pianoform.musicxml')
+            write_to_file(musicxml_path, musicxml)
+
+        if self.export_midi:
+            midi_path = self.get_output_file(file_id, extension='pianoform.mid')
+            try:
+                score = music.converter.parseData(musicxml, format='musicxml')
+                score.write('midi', midi_path)
+            except Exception as e:
+                logger.warning(f'Pianoform MIDI not written, music21 cannot convert the score: {e}')
+        return True
 
     def get_output_file(self, file_id: str = None, extension: str = 'musicxml') -> str:
         base = self.get_output_file_base(file_id)
@@ -105,21 +145,19 @@ class MusicPageExporter:
             part.export_to_midi(base)
 
     def regions_to_parts(self, regions: List[RegionLayout]) -> List[Part]:
-        """Takes a list of regions and splits them to parts."""
+        """Takes a list of regions and splits them to parts, the n-th line of each region to the n-th part."""
         max_parts = max(
             [len(region.get_lines_of_category(self.categories)) for region in regions],
             default=0
         )
-        if max_parts == 0:
-            print('Warning: No music lines found in page.')
-            return []
 
         parts = [Part(self.translator) for _ in range(max_parts)]
         for region in regions:
             for part, line in zip(parts, region.get_lines_of_category(self.categories)):
-                part.add_textline(line)
+                if line.transcription:
+                    part.add_textline(line)
 
-        return parts
+        return [part for part in parts if part.textlines]
 
 
 class MusicLinesExporter:

@@ -160,7 +160,10 @@ A `.logits` file is a Python pickle of a dictionary:
 - **Two-layer PDF** (`user_scripts/produce_2layer_pdf.py`): the page image with the recognized text as an invisible,
   searchable layer, made from the image and its PAGE XML.
 - **Music** (`user_scripts/export_music.py`, `pero_ocr/music/`): pages recognized by a music model, exported to
-  MusicXML and MIDI.
+  MusicXML and MIDI. Staves read one by one (category `Notový zápis`) give `<page>.musicxml` and `<page>.mid`, plus a
+  MIDI file per line. Piano systems read as LMX (category `pianoform`, from `PIANOFORM_MERGER`) give one piano score,
+  `<page>.pianoform.musicxml` and `<page>.pianoform.mid`: the measures of the systems one after another in the order
+  of the regions; a system whose LMX cannot be converted is left out with a warning.
 
 ### Resuming `parse-folder`
 

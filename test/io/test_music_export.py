@@ -1,0 +1,67 @@
+"""The music export of piano systems (MusicPageExporter.export_page_layout in pero_ocr.music.music_exporter, with
+lmx_systems_to_musicxml in pero_ocr.music.lmx_exporter): the pianoform regions of a page, read as LMX, become one
+piano score, <page>.pianoform.musicxml and <page>.pianoform.mid. The exact MusicXML is checked against a golden file
+in test/io/consistency."""
+import logging
+import os
+import xml.etree.ElementTree as ET
+
+from pero_ocr.music import music_exporter
+from pero_ocr.music.music_exporter import MusicPageExporter
+from test.io.reference_layout import build_pianoform_layout
+
+
+def export(layout, directory, midi=True, musicxml=True):
+    MusicPageExporter(output_folder=str(directory), export_midi=midi, export_musicxml=musicxml) \
+        .export_page_layout(layout, file_id='page')
+    return sorted(os.listdir(directory))
+
+
+def measures(directory):
+    return ET.parse(os.path.join(directory, 'page.pianoform.musicxml')).getroot().findall('part/measure')
+
+
+def first_pitch(measure):
+    pitch = measure.find('note/pitch')
+    return pitch.findtext('step') + pitch.findtext('octave')
+
+
+def test_the_systems_of_a_page_become_one_score(tmp_path):
+    assert export(build_pianoform_layout(), tmp_path) == ['page.pianoform.mid', 'page.pianoform.musicxml']
+    assert os.path.getsize(tmp_path / 'page.pianoform.mid') > 0
+    # the measures of the systems one after another, in the order of the regions, numbered through
+    assert [(m.get('number'), first_pitch(m)) for m in measures(tmp_path)] == [('1', 'C5'), ('2', 'G4')]
+
+
+def test_only_the_formats_asked_for_are_written(tmp_path):
+    assert export(build_pianoform_layout(), tmp_path / 'xml', midi=False) == ['page.pianoform.musicxml']
+    assert export(build_pianoform_layout(), tmp_path / 'midi', musicxml=False) == ['page.pianoform.mid']
+
+
+def test_a_system_that_cannot_be_converted_is_skipped_with_a_warning(tmp_path, caplog):
+    with caplog.at_level(logging.WARNING):
+        export(build_pianoform_layout(), tmp_path, midi=False)
+    assert 'Skipping system 2' in caplog.text
+    assert len(measures(tmp_path)) == 2
+
+
+def test_staves_without_a_transcription_are_left_out_quietly(tmp_path, capsys):
+    """The staff export finds nothing to export, the page still has music: no "No music lines found" warning."""
+    export(build_pianoform_layout(), tmp_path)
+    assert 'No music lines found' not in capsys.readouterr().out
+
+
+def test_no_score_when_no_system_can_be_converted(tmp_path, capsys):
+    layout = build_pianoform_layout()
+    layout.regions = [region for region in layout.regions if region.id in ('r002', 'r004')]
+    assert export(layout, tmp_path) == []
+    assert 'No music lines found in page.' in capsys.readouterr().out
+
+
+def test_a_score_music21_cannot_read_still_gets_its_musicxml(tmp_path, monkeypatch, caplog):
+    def fail(*args, **kwargs):
+        raise ValueError('cannot read the score')
+    monkeypatch.setattr(music_exporter.music.converter, 'parseData', fail)
+    with caplog.at_level(logging.WARNING):
+        assert export(build_pianoform_layout(), tmp_path) == ['page.pianoform.musicxml']
+    assert 'Pianoform MIDI not written' in caplog.text
