@@ -9,7 +9,7 @@ PIANOFORM_CATEGORY = 'pianoform'
 # of the brace height, because a detected brace box is often shorter than the two staves it joins.
 BRACE_EXTENSION = 0.3
 
-SYSTEM_PADDING = 20
+SYSTEM_PADDING_PX = 20
 
 
 def merge_pianoform_systems(page_layout: PageLayout, braces: list, page_size, staff_category: str) -> PageLayout:
@@ -63,10 +63,10 @@ def system_box(top_stave, bottom_stave, brace_left, page_size):
     top_x_min, top_y_min, top_x_max, _ = top_stave.get_polygon_bounding_box()
     bottom_x_min, _, bottom_x_max, bottom_y_max = bottom_stave.get_polygon_bounding_box()
 
-    x_min = max(0, min(brace_left, top_x_min, bottom_x_min) - SYSTEM_PADDING)
-    y_min = max(0, top_y_min - SYSTEM_PADDING)
-    x_max = min(page_width, max(top_x_max, bottom_x_max) + SYSTEM_PADDING)
-    y_max = min(page_height, bottom_y_max + SYSTEM_PADDING)
+    x_min = max(0, min(brace_left, top_x_min, bottom_x_min) - SYSTEM_PADDING_PX)
+    y_min = max(0, top_y_min - SYSTEM_PADDING_PX)
+    x_max = min(page_width, max(top_x_max, bottom_x_max) + SYSTEM_PADDING_PX)
+    y_max = min(page_height, bottom_y_max + SYSTEM_PADDING_PX)
     return x_min, y_min, x_max, y_max
 
 
