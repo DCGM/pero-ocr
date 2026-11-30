@@ -407,10 +407,7 @@ class LayoutExtractorYolo(object):
 
 
 class PianoformMerger(object):
-    """Detects braces and merges each pair of staff regions joined by one into a pianoform region.
-
-    The staff regions come from a previous layout step or from the input PAGE XML.
-    """
+    """Merges each pair of staff regions joined by a detected brace into one pianoform region."""
 
     def __init__(self, config, device, config_path=''):
         use_cpu = config.getboolean('USE_CPU')

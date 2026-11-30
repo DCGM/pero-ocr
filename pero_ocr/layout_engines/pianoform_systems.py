@@ -54,10 +54,7 @@ def merge_pianoform_systems(page_layout: PageLayout, braces: List[Brace], page_s
 
 
 def find_staves_for_brace(brace_top, brace_bottom, staves):
-    """Return the top and bottom staff of a brace, or None unless exactly two staves belong to it.
-
-    More than two staves (e.g. organ systems) are skipped too.
-    """
+    """Return the top and bottom staff of a brace, or None unless exactly two staves belong to it."""
     margin = BRACE_EXTENSION * (brace_bottom - brace_top)
     candidates = [stave for stave in staves
                   if brace_top - margin <= vertical_center(stave) <= brace_bottom + margin]
