@@ -35,6 +35,7 @@ class TransformerEngineLineOCR(BaseEngineLineOCR):
         self.prefix_inds = [self.characters.index(token) for token in self.config.get('prefix_tokens', [])]
         if self.prefix_inds and not self.exported:
             raise ValueError('prefix_tokens are supported only for exported transformers.')
+        self.first_decoded_index = len(self.prefix_inds) + 1
 
     def load_net(self):
         if self.device.type == "cpu":
@@ -113,7 +114,7 @@ class TransformerEngineLineOCR(BaseEngineLineOCR):
 
             partial_transcriptions = torch.cat([partial_transcriptions, sampled_characters.unsqueeze(1)], dim=1)
 
-        outs = self.postprocess_decoded(partial_transcriptions[:, len(self.prefix_inds) + 1:], self.ignore_ind,
+        outs = self.postprocess_decoded(partial_transcriptions[:, self.first_decoded_index:], self.ignore_ind,
                                         self.sentence_boundary_ind)
         logits = torch.stack(logits).float().permute(1, 0, 2)
 
@@ -197,7 +198,7 @@ class TransformerEngineLineOCR(BaseEngineLineOCR):
             partial_transcriptions = partial_transcriptions.index_select(0, beam_idxs)
             partial_transcriptions = torch.cat([partial_transcriptions, logit_idxs.unsqueeze(1)], dim=1)
 
-        labels = self.postprocess_decoded(partial_transcriptions[:, len(self.prefix_inds) + 1:], self.ignore_ind,
+        labels = self.postprocess_decoded(partial_transcriptions[:, self.first_decoded_index:], self.ignore_ind,
                                           self.sentence_boundary_ind)
         logits = torch.stack(line_logits).float()
 
