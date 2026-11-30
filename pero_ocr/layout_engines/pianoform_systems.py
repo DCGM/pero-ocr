@@ -7,6 +7,7 @@ from pero_ocr.core.layout import PageLayout
 from pero_ocr.layout_engines.layout_helpers import region_from_box
 
 PIANOFORM_CATEGORY = 'pianoform'
+STAFF_CATEGORY = 'Notový zápis'
 
 Brace = namedtuple('Brace', ['x_min', 'y_min', 'x_max', 'y_max', 'confidence'])
 

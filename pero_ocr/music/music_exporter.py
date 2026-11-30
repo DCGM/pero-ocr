@@ -9,7 +9,7 @@ import music21 as music
 
 from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
 from pero_ocr.layout_engines.layout_helpers import split_page_layout_by_categories
-from pero_ocr.layout_engines.pianoform_systems import PIANOFORM_CATEGORY
+from pero_ocr.layout_engines.pianoform_systems import PIANOFORM_CATEGORY, STAFF_CATEGORY
 from pero_ocr.music.lmx_exporter import lmx_systems_to_musicxml
 from pero_ocr.music.music_structures import Measure
 from pero_ocr.music.output_translator import OutputTranslator as Translator
@@ -44,7 +44,7 @@ class MusicPageExporter:
         self.export_musicxml = export_musicxml
 
         self.translator = Translator(filename=self.translator_path) if translator_path else None
-        self.categories = categories if categories else ['Notový zápis']
+        self.categories = categories if categories else [STAFF_CATEGORY]
 
     def __call__(self, page_layout=None) -> None:
         if self.input_transcription_files:

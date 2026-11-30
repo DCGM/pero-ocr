@@ -24,7 +24,7 @@ from pero_ocr.layout_engines.smart_sorter import SmartRegionSorter
 from pero_ocr.layout_engines.transformer_sorter import TransformerRegionSorter
 from pero_ocr.layout_engines.line_in_region_detector import detect_lines_in_region
 from pero_ocr.layout_engines.baseline_refiner import refine_baseline
-from pero_ocr.layout_engines.pianoform_systems import merge_pianoform_systems, Brace
+from pero_ocr.layout_engines.pianoform_systems import merge_pianoform_systems, Brace, STAFF_CATEGORY
 from pero_ocr.layout_engines import layout_helpers as helpers
 
 
@@ -420,7 +420,7 @@ class PianoformMerger(object):
             detection_threshold=config.getfloat('DETECTION_THRESHOLD'),
             image_size=LayoutExtractorYolo.get_image_size(config)
         )
-        self.staff_category = config.get('STAFF_CATEGORY', fallback='Notový zápis')
+        self.staff_category = config.get('STAFF_CATEGORY', fallback=STAFF_CATEGORY)
 
     def process_page(self, img, page_layout: PageLayout):
         result = self.engine.detect(img)
