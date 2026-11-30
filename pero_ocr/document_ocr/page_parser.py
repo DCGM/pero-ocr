@@ -24,7 +24,7 @@ from pero_ocr.layout_engines.smart_sorter import SmartRegionSorter
 from pero_ocr.layout_engines.transformer_sorter import TransformerRegionSorter
 from pero_ocr.layout_engines.line_in_region_detector import detect_lines_in_region
 from pero_ocr.layout_engines.baseline_refiner import refine_baseline
-from pero_ocr.layout_engines.pianoform_systems import merge_pianoform_systems
+from pero_ocr.layout_engines.pianoform_systems import merge_pianoform_systems, Brace
 from pero_ocr.layout_engines import layout_helpers as helpers
 
 
@@ -424,7 +424,7 @@ class PianoformMerger(object):
 
     def process_page(self, img, page_layout: PageLayout):
         result = self.engine.detect(img)
-        braces = [box.tolist() for box in result.boxes.data.cpu()]
+        braces = [Brace(*box.tolist()[:5]) for box in result.boxes.data.cpu()]
         return merge_pianoform_systems(page_layout, braces, img.shape, self.staff_category)
 
 

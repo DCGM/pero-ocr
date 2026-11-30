@@ -1,9 +1,14 @@
 """Merging of two staves joined by a brace into one region of a piano (pianoform) system."""
 
+from collections import namedtuple
+from typing import List
+
 from pero_ocr.core.layout import PageLayout
 from pero_ocr.layout_engines.layout_helpers import region_from_box
 
 PIANOFORM_CATEGORY = 'pianoform'
+
+Brace = namedtuple('Brace', ['x_min', 'y_min', 'x_max', 'y_max', 'confidence'])
 
 # A staff belongs to a brace when its vertical center lies within the brace box extended up and down by this fraction
 # of the brace height, because a detected brace box is often shorter than the two staves it joins.
@@ -12,21 +17,19 @@ BRACE_EXTENSION = 0.3
 SYSTEM_PADDING_PX = 20
 
 
-def merge_pianoform_systems(page_layout: PageLayout, braces: list, page_size, staff_category: str) -> PageLayout:
+def merge_pianoform_systems(page_layout: PageLayout, braces: List[Brace], page_size,
+                            staff_category: str) -> PageLayout:
     """Replace each pair of staff regions joined by a brace with one pianoform region.
 
     Args:
-        braces: brace detections as lists starting with x_min, y_min, x_max, y_max, confidence. They are processed
-            in the given order and a staff already paired with one brace is not paired again.
+        braces: processed in the given order, a staff already paired is not paired again.
         page_size: (height, width) of the page image.
-        staff_category: category of the staff regions to pair.
     """
     staves = [region for region in page_layout.regions if region.category == staff_category]
     paired_ids = set()
 
     for brace in braces:
-        brace_left, brace_top, _, brace_bottom, confidence = brace[:5]
-        pair = find_staves_for_brace(brace_top, brace_bottom, staves)
+        pair = find_staves_for_brace(brace.y_min, brace.y_max, staves)
         if pair is None:
             continue
         top_stave, bottom_stave = pair
@@ -34,9 +37,14 @@ def merge_pianoform_systems(page_layout: PageLayout, braces: list, page_size, st
             continue
         paired_ids.update([top_stave.id, bottom_stave.id])
 
-        box = system_box(top_stave, bottom_stave, brace_left, page_size)
-        system = region_from_box(top_stave.id, box, PIANOFORM_CATEGORY, detection_confidence=confidence,
-                                 with_line=True)
+        box = system_box(top_stave, bottom_stave, brace.x_min, page_size)
+        system = region_from_box(
+            top_stave.id,
+            box,
+            PIANOFORM_CATEGORY,
+            detection_confidence=brace.confidence,
+            with_line=True
+        )
         index = page_layout.regions.index(top_stave)
         page_layout.regions[index] = system
         page_layout.regions.remove(bottom_stave)
