@@ -128,20 +128,19 @@ class MusicPageExporter:
             part.export_to_midi(base)
 
     def regions_to_parts(self, regions: List[RegionLayout]) -> List[Part]:
-        """Takes a list of regions and splits them to parts."""
-        region_lines = []
-        for region in regions:
-            region_lines.append([line for line in region.get_lines_of_category(self.categories) if line.transcription])
-        max_parts = max([len(lines) for lines in region_lines], default=0)
-        if max_parts == 0:
-            return []
+        """Takes a list of regions and splits them to parts, the n-th line of each region to the n-th part."""
+        max_parts = max(
+            [len(region.get_lines_of_category(self.categories)) for region in regions],
+            default=0
+        )
 
         parts = [Part(self.translator) for _ in range(max_parts)]
-        for lines in region_lines:
-            for part, line in zip(parts, lines):
-                part.add_textline(line)
+        for region in regions:
+            for part, line in zip(parts, region.get_lines_of_category(self.categories)):
+                if line.transcription:
+                    part.add_textline(line)
 
-        return parts
+        return [part for part in parts if part.textlines]
 
 
 class MusicLinesExporter:
