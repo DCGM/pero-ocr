@@ -99,6 +99,8 @@ class MusicPageExporter:
             return False
 
         musicxml = lmx_systems_to_musicxml(systems)
+        if musicxml is None:
+            return False
         if self.export_musicxml:
             write_to_file(self.get_output_file(file_id, extension='pianoform.musicxml'), musicxml)
         if self.export_midi:

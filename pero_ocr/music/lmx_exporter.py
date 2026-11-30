@@ -3,18 +3,18 @@
 import io
 import logging
 import xml.etree.ElementTree as ET
-from typing import List
+from typing import List, Optional
 
 from pero_ocr.music.lmx.linearization.Delinearizer import Delinearizer
 
 logger = logging.getLogger(__name__)
 
 
-def lmx_systems_to_musicxml(systems: List[str]) -> str:
+def lmx_systems_to_musicxml(systems: List[str]) -> Optional[str]:
     """Return a MusicXML piano score with the measures of all systems one after another.
 
     Each system is converted on its own, so a system that cannot be converted is skipped
-    instead of breaking the whole score.
+    instead of breaking the whole score. Returns None when no measure could be converted.
     """
     part = ET.Element('part', id='P1')
     for index, lmx in enumerate(systems, start=1):
@@ -27,6 +27,9 @@ def lmx_systems_to_musicxml(systems: List[str]) -> str:
         if errors.getvalue():
             logger.warning(f'System {index} has invalid LMX: {errors.getvalue().splitlines()[0]}')
         part.extend(system)
+
+    if len(part) == 0:
+        return None
 
     for number, measure in enumerate(part, start=1):
         measure.set('number', str(number))
