@@ -60,8 +60,8 @@ def find_staves_for_brace(brace_top, brace_bottom, staves):
 def system_box(top_stave, bottom_stave, brace_left, page_size):
     """Box around both staves and the brace on their left. Vertically it follows the staves only."""
     page_height, page_width = page_size[:2]
-    top_x_min, top_y_min, top_x_max, _ = bounding_box(top_stave)
-    bottom_x_min, _, bottom_x_max, bottom_y_max = bounding_box(bottom_stave)
+    top_x_min, top_y_min, top_x_max, _ = top_stave.get_polygon_bounding_box()
+    bottom_x_min, _, bottom_x_max, bottom_y_max = bottom_stave.get_polygon_bounding_box()
 
     x_min = max(0, min(brace_left, top_x_min, bottom_x_min) - SYSTEM_PADDING)
     y_min = max(0, top_y_min - SYSTEM_PADDING)
@@ -84,12 +84,6 @@ def box_region(region_id, box, category, confidence):
     return region
 
 
-def bounding_box(region):
-    x_min, y_min = region.polygon.min(axis=0)
-    x_max, y_max = region.polygon.max(axis=0)
-    return x_min, y_min, x_max, y_max
-
-
 def vertical_center(region):
-    _, y_min, _, y_max = bounding_box(region)
+    _, y_min, _, y_max = region.get_polygon_bounding_box()
     return (y_min + y_max) / 2
