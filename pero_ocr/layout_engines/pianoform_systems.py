@@ -1,8 +1,7 @@
 """Merging of two staves joined by a brace into one region of a piano (pianoform) system."""
 
-import numpy as np
-
-from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
+from pero_ocr.core.layout import PageLayout
+from pero_ocr.layout_engines.layout_helpers import region_from_box
 
 PIANOFORM_CATEGORY = 'pianoform'
 
@@ -36,7 +35,8 @@ def merge_pianoform_systems(page_layout: PageLayout, braces: list, page_size, st
         paired_ids.update([top_stave.id, bottom_stave.id])
 
         box = system_box(top_stave, bottom_stave, brace_left, page_size)
-        system = box_region(top_stave.id, box, PIANOFORM_CATEGORY, confidence)
+        system = region_from_box(top_stave.id, box, PIANOFORM_CATEGORY, detection_confidence=confidence,
+                                 with_line=True)
         index = page_layout.regions.index(top_stave)
         page_layout.regions[index] = system
         page_layout.regions.remove(bottom_stave)
@@ -68,20 +68,6 @@ def system_box(top_stave, bottom_stave, brace_left, page_size):
     x_max = min(page_width, max(top_x_max, bottom_x_max) + SYSTEM_PADDING)
     y_max = min(page_height, bottom_y_max + SYSTEM_PADDING)
     return x_min, y_min, x_max, y_max
-
-
-def box_region(region_id, box, category, confidence):
-    """Rectangular region with one line across it."""
-    x_min, y_min, x_max, y_max = box
-    polygon = np.array([[x_min, y_min], [x_min, y_max], [x_max, y_max], [x_max, y_min], [x_min, y_min]])
-    baseline_y = y_min + (y_max - y_min) / 2
-    baseline = np.array([[x_min, baseline_y], [x_max, baseline_y]])
-    heights = np.floor(np.array([baseline_y - y_min, y_max - baseline_y]))
-
-    region = RegionLayout(region_id, polygon, category=category, detection_confidence=confidence)
-    region.lines.append(TextLine(id=f'{region_id}-l000', index=0, polygon=polygon, baseline=baseline,
-                                 heights=heights, category=category))
-    return region
 
 
 def vertical_center(region):

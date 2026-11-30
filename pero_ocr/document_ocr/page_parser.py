@@ -352,27 +352,18 @@ class LayoutExtractorYolo(object):
             id_str = 'r{:03d}'.format(start_id + box_id)
 
             x_min, y_min, x_max, y_max, conf, class_id = box.tolist()
-            polygon = np.array([[x_min, y_min], [x_min, y_max], [x_max, y_max], [x_max, y_min], [x_min, y_min]])
-            baseline_y = y_min + (y_max - y_min) / 2
-            baseline = np.array([[x_min, baseline_y], [x_max, baseline_y]])
-            height = np.floor(np.array([baseline_y - y_min, y_max - baseline_y]))
 
             category = result.names[class_id]
             if self.categories and category not in self.categories:
                 continue
 
-            region = RegionLayout(id_str, polygon, category=category, detection_confidence=conf)
-
-            if category in self.line_categories:
-                line = TextLine(
-                    id=f'{id_str}-l000',
-                    index=0,
-                    polygon=polygon,
-                    baseline=baseline,
-                    heights=height,
-                    category=category
-                )
-                region.lines.append(line)
+            region = helpers.region_from_box(
+                id_str,
+                (x_min, y_min, x_max, y_max),
+                category,
+                detection_confidence=conf,
+                with_line=category in self.line_categories
+            )
             page_layout.regions.append(region)
 
         page_layout = helpers.merge_page_layouts(page_layout_text, page_layout)
