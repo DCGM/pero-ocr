@@ -7,30 +7,51 @@
     python benchmark/consistency.py --base <commit> --expected 'DECODER/*'   # a deliberate change of the decoders
 
 --base and --new are a commit with records in $PERO_INFERENCE, or the folder of a free run. Only the records are read
-(never score/); the benchmark data, when given (--data, PERO_TEST_DATA), for its page lists, to say on which data a unit
-differs, and its test lists, to measure the annotated lines separately.
+(never score/); the benchmark data, when given (--data, PERO_TEST_DATA), only for detail: its page lists, to say on which
+data a unit differs, and its test lists, to measure the annotated lines separately. Both are optional: without them
+every page is compared all the same and a unit is judged by its total over all pages.
 
 For every benchmark both hold and every unit both hold, on the pages both units hold (new against base):
 
-    LAYOUT_PARSER   lines matched by the overlap of their polygons (IoU >= 0.5): the share of lines without a match on
-                    either side (of the base's lines), regions added or lost, pages whose ParseNet input
-                    (pass1_px, pass2_px) changed
-    LINE_CROPPER    the lines cropped (pages.tsv), the crops that differ and their largest pixel difference
+    LAYOUT_PARSER   a comparator of the PAGE XML, the same for regions and lines: assigned one to one by the IoU of
+                    their polygons (the assignment with the largest total IoU); the area the assigned pairs share as a
+                    share of the area of the base's polygons (base covered) and of the new ones (new covered): 1 when
+                    the polygons a user sees drawn are the same (reported); precision, recall and F1 of the lines
+                    (regions) that did not move: a pair with IoU >= 0.5 whose baseline drift, Hausdorff distance and
+                    height change (regions: outline Hausdorff) relative to the height of its text are within limits
+                    (F1 judged); FN: base lines without a TP (moved or without a valid pair), FP: new lines without a
+                    valid pair only; the largest value of each criterion; the lines now in another
+                    region.
+                    Not the reading order (not evaluated by the benchmark yet, docs/benchmark.md)
+    LINE_CROPPER    the crops lost (cropped by base only) and added (by new only), matched by their key (page and
+                    line), as a share of the base's lines; of the crops both cut (pairs), as a share of the pairs:
+                    those that differ in any byte, those that drifted (more than CROP_PIXEL_SHARE of their pixels
+                    differ by more than CROP_DRIFT_LEVELS grey levels: can influence OCR, judged) and those that
+                    changed visibly (by more than CROP_VISIBLE_LEVELS: a person can tell, HEAVY on a page); a pair of
+                    another size is compared where both have pixels (top-left corners aligned), the pixels of one
+                    only count as changed; of each page the largest share of such pixels in a pair
     OCR, DECODER    text change: the edit distance between the texts of the lines both output, over the characters of
-                    the base (a CER between the commits, the text as the engine wrote it); lines missing (output by
-                    the base only) and new; the largest confidence difference; for OCR the largest difference of a
-                    character log-probability both store in the logits (the full logits, or the sparse ones where only they are).
+                    the base (a CER between the commits, the text as the engine wrote it); lines lost (output by
+                    base only) and added (by new only), matched by line id, as a share of the base's lines; of the
+                    lines with the same text, those whose confidence changed by more than CONF_CHANGE (as a share of
+                    them) and the largest change; for OCR the logit frames (steps) whose probabilities changed by more
+                    than FRAME_CHANGE (total variation), as a share of the frames (the full logits, or the sparse ones
+                    where only they are), and the largest change; on the lines with logits, the text change counted
+                    only on characters as confident as each of CONF_LEVELS on both sides (0: all of them).
                     On the annotated lines (the lines of the test lists) separately: their text change (over the
                     reference characters; a line one side did not output counts as empty) and the CER of either side
                     against the references (as score.py computes it), with its change. The logits are compared only on
                     the lines whose text is the same (a transformer's logits follow its decoded text)
-    all             seconds and peak GPU memory, new / base, summed over the pages both hold: reported, never judged
+    all             every numeric column of infer.py's pages.tsv (seconds, peak GPU memory, lines, characters, ...;
+                    not the layout's input sizes) as |new - base| per page, summed per page list (peak GPU memory: the
+                    largest); per unit and page list also seconds and peak GPU memory new / base. Reported, never judged
 
 Every measure is computed per unit on all its compared pages, per unit and page list (the annotated measures of a
 page list: on the lines of the test list of the same name) and per unit and page. A row's verdict is the worst of its
-measures against TOLERANCES (its why: those over their limits); only the row of a whole unit can fail, a page list or a
+measures against TOLERANCES (its why: those over their limits); only the row of all pages can fail, a page list or a
 page at most warns (on a small list one line of an unannotated region, or one line crossing a .tNN threshold, would
-be several per cent), and shows where a unit differs. A unit's verdict is the worst of its rows. A unit matching --expected (a unit
+be several per cent), and shows where a unit differs. A page past HEAVY_PAGE_LIMITS (e.g. a third of its lines moved;
+the total can dilute it) is HEAVY in pages.tsv, without changing the unit's verdict. A unit's verdict is the worst of its rows. A unit matching --expected (a unit
 name, a stage, or a glob over <STAGE>/<unit>) that fails is EXPECTED instead: a deliberate change, still listed, not a
 failure. Units held by one side only, a changed engine (its files or config differ) and different environments are
 reported, not judged.
@@ -41,18 +62,32 @@ loaded under numpy 1 (or scipy < 1.8) at all, so any reader still on the older v
 them; logits written under the older versions load under the newer ones only through deprecated aliases and have to
 be converted before those are removed.
 
-Writes <new records>/<benchmark>/consistency/<base>/:
+Writes <new records>/<benchmark>/consistency/<base>/, laid out like the records:
     summary.md        the text for the pull request: verdicts per stage, the largest differences, no unit names
-    report.md         the verdict of every unit, worst first, and where a unit differs: its page lists and pages
-    units.tsv         one row per unit, unit_lists.tsv per unit and page list, pages.tsv per unit and page
-    lines/<STAGE>/<unit>.tsv   the lines that differ: page, line_id, change, base and new text and confidence
-    run.json          both commits (or free runs' folder names), the environment differences, the tolerances, --expected
+    report.md         every unit, worst first, with its why, linking to the unit's folder
+    units.tsv         one row per unit: verdict, why, its measures
+    run.json          both commits (or free runs' folder names), the environment differences, logits compatibility,
+                      the tolerances, --expected
+    <STAGE>/<unit>/   every unit at its path in the records:
+        report.md         its verdict and measures, its page lists and the pages with warnings (WARN, HEAVY)
+        pages.tsv         its measures per page: the comparator's counts and the infer.py differences
+        page_lists.tsv    the same added up over all pages (row `all`, which the unit is judged by) and per page list
+        pages_that_differ/  what differs on every WARN and HEAVY page; they show the pages' content: private
+                          records only
+            <page>.png    LAYOUT_PARSER: the layout of base and new side by side (what did not pass drawn thick);
+                          LINE_CROPPER: the drifted crops (base, new, the difference marked)
+            <page>.base.txt, <page>.new.txt   OCR, DECODER (a page whose text differs): the page's text of each
+                          side, to compare with a diff tool (meld): every line as line_id<TAB>text, the same lines in
+                          the same order in both (empty: a line only the other side output)
+    The comparison goes down to pages, never to lines across a unit: to look closer, compare the two pages directly.
+    The folder is written again completely on every run.
 Exit code 1 when a unit fails (not EXPECTED), 0 otherwise.
 """
 import argparse
 import csv
 import fnmatch
 import json
+import math
 import os
 import pickle
 import re
@@ -69,43 +104,129 @@ from score import clean, load_lists
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STAGES = ('LAYOUT_PARSER', 'LINE_CROPPER', 'OCR', 'DECODER')
 CROPS = 'crops.png.lmdb'
-ALL = '*'  # the page list row of all compared pages
+ALL = 'all'  # the page list row of all compared pages (each page once); the only row that can fail
 
-PASS, WARN, EXPECTED, FAIL = 'PASS', 'WARN', 'EXPECTED', 'FAIL'
-RANK = {PASS: 0, WARN: 1, EXPECTED: 2, FAIL: 3}
+PASS, WARN, HEAVY, EXPECTED, FAIL = 'PASS', 'WARN', 'HEAVY', 'EXPECTED', 'FAIL'
+RANK = {PASS: 0, WARN: 1, HEAVY: 2, EXPECTED: 3, FAIL: 4}  # HEAVY: only a page (HEAVY_PAGE_LIMITS)
 
-# (warn above, fail above); None: not judged at that level. Set from what was measured on the develop benchmark
-# (2026-11-27), the same commit in the lock environment and in newer libraries (torch 2.14/2.15, opencv 5.1, numpy 2):
-# per unit a text change of at most 0.2 % (0.05 % on annotated lines, CER within 0.013 pp), at most 0.19 % lines
-# missing or new (.tNN units), every crop different by up to 7 grey levels, layout identical, log-probabilities of
-# lines with the same text different by up to 0.19 (transformers); Python 3.10 and 3.12 with the same libraries
-# gave the same text. The same environment twice gave identical records. A broken character set changed 9 %.
+# Per stage: {measure: (warn above, fail above)}; None: not judged at that level; for the measures in LOWER_IS_WORSE:
+# warn below, fail below. Set from comparisons of the same commit in the lock environment and in newer libraries (the
+# same environment twice gives identical records).
 TOLERANCES = {
-    'text_change_pct': (0.1, 1.0),         # OCR, DECODER: edit distance / base characters
-    'ann_text_change_pct': (0.1, 1.0),     # OCR, DECODER: the same on the annotated lines / reference characters
-    'missing_new_lines_pct': (0.0, 1.0),   # OCR, DECODER: lines output by one side only / base lines
-    'logprob_diff': (1e-3, None),          # OCR: the largest difference of a character log-probability
-    'layout_unmatched_pct': (0.2, 2.0),    # LAYOUT_PARSER: lines without a match on either side / base lines
-    'layout_input_changed_pages': (0, None),  # LAYOUT_PARSER: pages whose ParseNet input size changed
-    'crop_lines_diff': (None, 0),          # LINE_CROPPER: lines cropped, difference
-    'crops_differing': (0, None),          # LINE_CROPPER: crops that differ
+    # F1 of the lines (regions) that did not move (see PAIR_IOU); any line that moved warns. A change of libraries
+    # moves no line (by a few px at most); one page with all its lines moved takes F1 below the fail limit
+    'LAYOUT_PARSER': {
+        'lines_f1': (1.0, 0.99),
+        'regions_f1': (1.0, 0.98),
+    },
+    # The cropper got the same layout: a crop cut by one side only means it failed or refused a line. A change of
+    # libraries loses or adds no crop and changes pairs of crops by a few grey levels
+    'LINE_CROPPER': {
+        'lost_added_crops_ratio': (None, 0),   # crops cut by one side only / base lines
+        'crops_drifted_ratio': (0, None),      # pairs of crops that drifted (see CROP_DRIFT_LEVELS) / pairs
+    },
+    # A change of libraries changes the text by a fraction of the fail limit, loses or adds a line now and then in the
+    # .tNN units (a confidence crossing their threshold), and changes a fraction of a per cent of the CTC models' logit
+    # frames; another Python with the same libraries gives the same text. A broken character set changes far more than
+    # the fail limit
+    'OCR': {
+        'text_change_ratio': (0.001, 0.01),        # edit distance / base characters
+        'ann_text_change_ratio': (0.001, 0.01),    # the same on the annotated lines / reference characters
+        'lost_added_lines_ratio': (0.0, 0.01),     # lines output by one side only / base lines
+        'frames_changed_ratio': (0, None),         # logit frames changed (see FRAME_CHANGE) / frames, same-text lines
+    },
 }
+# DECODER: as OCR, without the logits (it writes none)
+TOLERANCES['DECODER'] = {k: v for k, v in TOLERANCES['OCR'].items() if k != 'frames_changed_ratio'}
+LOWER_IS_WORSE = {'lines_f1', 'regions_f1'}
 
 
-def judge(row, can_fail=True):
+def over(key, value, limit):
+    """Whether value is past limit: above it, below it for the measures in LOWER_IS_WORSE."""
+    return limit is not None and (value < limit if key in LOWER_IS_WORSE else value > limit)
+
+
+def judge(row, stage, can_fail=True):
     """(verdict, the measures over their limits) of a row; a row that cannot fail (a page list, a page) at most warns."""
     worst, why = PASS, []
-    for key, (warn, fail) in TOLERANCES.items():
+    for key, (warn, fail) in TOLERANCES[stage].items():
         value = row.get(key)
         if value is None or value == '':
             continue
-        if fail is not None and value > fail:
+        if over(key, value, fail):
             worst = FAIL if can_fail else max(worst, WARN, key=RANK.get)
             why.append(key)
-        elif warn is not None and value > warn:
+        elif over(key, value, warn):
             worst = max(worst, WARN, key=RANK.get)
             why.append(key)
     return worst, ' '.join(why)
+
+
+# A page that failed heavily: a page only warns, and the total over all pages can dilute one broken page; a page past
+# these limits gets the verdict HEAVY in pages.tsv (grep it), which does not change the unit's verdict. Not TOLERANCES:
+# those are for the total and on a single page mean one line. Per stage: {measure: (limit, (size, least))}: the limit
+# applies only to a page with at least `least` of `size` (None: any page); on less, a little noise (a line or a few
+# short ones) is a large share of the page, not a heavy failure
+HEAVY_PAGE_LIMITS = {
+    # F1 below 0.67: about a third of the page's lines (regions) moved. Regions on any page: most pages have 1 to 3,
+    # and one of them moved is a large part of the page
+    'LAYOUT_PARSER': {
+        'lines_f1': (0.67, ('base_lines', 10)),
+        'regions_f1': (0.67, None),
+    },
+    # 5 % of the page's lines cropped by one side only, on a page of at least 20 base lines, where it takes two crops
+    # (each one already fails the unit: this tells on which pages); a third of its pairs of crops changed visibly, on a
+    # page of at least 10 pairs
+    'LINE_CROPPER': {
+        'lost_added_crops_ratio': (0.05, ('base_lines', 20)),
+        'crops_visible_ratio': (0.33, ('crop_pairs', 10)),
+    },
+    # 5 % of the page's text changed, on a page with 500 characters of text (about 10 lines) both output; 5 % of its
+    # lines output by one side only, on a page of at least 20 base lines, where it takes two lines (one line crossing a
+    # .tNN confidence threshold is the usual noise; lost lines do not shrink base_lines)
+    'OCR': {
+        'text_change_ratio': (0.05, ('base_chars', 500)),
+        'lost_added_lines_ratio': (0.05, ('base_lines', 20)),
+        # 1 % of the characters both sides were sure of (confidence >= 0.9) changed, on a page with 250 of them (about
+        # 6 lines with logits): without the noise of uncertain places a much lower limit, far above a library change
+        'text_change_c90_ratio': (0.01, ('chars_c90', 250)),
+    },
+}
+HEAVY_PAGE_LIMITS['DECODER'] = HEAVY_PAGE_LIMITS['OCR']
+
+# OCR: a frame (step) of a line's logits changed when its probabilities changed by more than FRAME_CHANGE (total
+# variation, 0 to 1). A change of libraries keeps a transformer's frames within it; in a CTC model it changes a fraction
+# of a per cent of the frames by more, flips of the most likely character (blank and a letter one frame apart)
+FRAME_CHANGE = 0.1
+
+# OCR, DECODER: a line's confidence (0 to 1) changed when by more than CONF_CHANGE, on lines with the same text (where the
+# text changed, the confidence follows it and the text measures tell): a change of libraries moves about a per cent
+# of them beyond it, almost all of them only a little. A line with a confidence on one side only changed by 1
+CONF_CHANGE = 0.01
+
+# OCR: the text change counted only where both sides were sure of the characters, to set apart the noise of uncertain
+# places (a slightly different crop tipping a close call): per level, the edits whose characters all have at least that
+# confidence (pero-ocr's character confidence, char_confidences) over the base characters that have it, on the lines
+# with logits on both sides (the full logits, or the sparse ones where only they are); 0: every character, the plain
+# text change on those lines. Under a change of libraries the change falls with the level, to none in the CTC models
+# at 0.9 (in a transformer an early change carries on in the decoded text)
+CONF_LEVELS = (0, 0.5, 0.8, 0.9)
+
+# LINE_CROPPER: a crop drifted (can influence OCR) when more than CROP_PIXEL_SHARE of its pixels differ by more than
+# CROP_DRIFT_LEVELS grey levels, and changed visibly (a person can tell) when by more than CROP_VISIBLE_LEVELS (about 6 %
+# of the range). A change of libraries leaves pixels off by 1-2 levels of rounding, often many of a crop's pixels:
+# hence a crop drifts only beyond 2 levels.
+CROP_DRIFT_LEVELS = 2
+CROP_VISIBLE_LEVELS = 16
+CROP_PIXEL_SHARE = 0.01
+
+
+def heavy(row, stage):
+    """The measures of a page over HEAVY_PAGE_LIMITS of its stage."""
+    def big_enough(least):
+        return not least or float(row.get(least[0]) or 0) >= least[1]
+    return [k for k, (limit, least) in HEAVY_PAGE_LIMITS[stage].items()
+            if row.get(k) not in (None, '') and big_enough(least) and over(k, row[k], limit)]
 
 
 # Reading the records
@@ -174,88 +295,243 @@ def page_lists(dataset):
 
 # Per page comparisons: each returns the sums of one page, which are added up per page list
 
-def xml_lines(path):
-    """(regions, [(line_id, polygon)]) of a PAGE XML file."""
+def page_layout(path):
+    """(regions, lines) of a PAGE XML file in the order of the file: regions [(id, polygon)],
+    lines [(id, polygon, baseline, heights, region id)]."""
     from lxml import etree
-    from shapely.geometry import Polygon
-    root = etree.parse(path).getroot()
-    regions, lines = 0, []
-    for el in root.iter():
+    from shapely.geometry import LineString, Polygon
+
+    def child(el, name):
+        return next((c for c in el if etree.QName(c).localname == name), None)
+
+    def points(el):
+        return (el.get('points') or '') if el is not None else ''
+
+    def polygon(text):
+        pts = [tuple(map(float, p.split(','))) for p in text.split()]
+        poly = Polygon(pts) if len(pts) >= 3 else None
+        return poly.buffer(0) if poly is not None and not poly.is_valid else poly
+
+    def custom(el):
+        try:
+            return json.loads(el.get('custom') or '{}')
+        except ValueError:
+            return {}
+    regions, lines = [], []
+    for el in etree.parse(path).getroot().iter():
         tag = etree.QName(el).localname
         if tag == 'TextRegion':
-            regions += 1
+            regions.append((el.get('id'), polygon(points(child(el, 'Coords')))))
         elif tag == 'TextLine':
-            coords = next((c for c in el if etree.QName(c).localname == 'Coords'), None)
-            pts = [tuple(map(float, p.split(','))) for p in (coords.get('points') or '').split()] if coords is not None else []
-            poly = Polygon(pts) if len(pts) >= 3 else None
-            if poly is not None and not poly.is_valid:
-                poly = poly.buffer(0)
-            lines.append((el.get('id'), poly))
+            text = points(child(el, 'Coords'))
+            bl = [tuple(map(float, p.split(','))) for p in points(child(el, 'Baseline')).split()]
+            parent = el.getparent()
+            lines.append((el.get('id'), polygon(text), LineString(bl) if len(bl) >= 2 else None,
+                          custom(el).get('heights'), parent.get('id') if parent is not None else None))
     return regions, lines
 
 
-def unmatched(a, b, threshold=0.5):
-    """The lines of a with no line of b overlapping it by IoU >= threshold."""
+def assign(a, b):
+    """The one to one assignment of the polygons of a to those of b with the largest total IoU (each polygon of a gets
+    at most one of b): ({index in a: (index in b, IoU)} of the assigned pairs, the area they share, area of a, area
+    of b)."""
+    import numpy as np
+    from scipy.optimize import linear_sum_assignment
     from shapely.strtree import STRtree
-    polys = [p for _, p in b if p is not None and not p.is_empty]
-    tree = STRtree(polys) if polys else None
-    out = []
-    for line_id, p in a:
-        best = 0.0
-        if p is not None and not p.is_empty and tree is not None:
-            for i in tree.query(p):
-                q = polys[int(i)] if not hasattr(i, 'area') else i
-                union = p.union(q).area
-                if union > 0:
-                    best = max(best, p.intersection(q).area / union)
-        if best < threshold:
-            out.append(line_id)
-    return out
+    area_a = sum(p.area for p in a if p is not None)
+    area_b = sum(p.area for p in b if p is not None)
+    idx = [j for j, p in enumerate(b) if p is not None and not p.is_empty]
+    if not idx or not any(p is not None and not p.is_empty for p in a):
+        return {}, 0.0, area_a, area_b
+    iou, shared = np.zeros((len(a), len(b))), np.zeros((len(a), len(b)))
+    tree = STRtree([b[j] for j in idx])
+    for i, p in enumerate(a):
+        if p is None or p.is_empty:
+            continue
+        for k in tree.query(p):
+            j = idx[int(k)]
+            inter = p.intersection(b[j]).area
+            if inter > 0:
+                shared[i, j], iou[i, j] = inter, inter / p.union(b[j]).area
+    rows, cols = linear_sum_assignment(iou, maximize=True)
+    pairs = {int(i): (int(j), float(iou[i, j])) for i, j in zip(rows, cols) if iou[i, j] > 0}
+    return pairs, float(sum(shared[i, j] for i, (j, _) in pairs.items())), area_a, area_b
 
 
-def compare_layout_page(base, new, page, base_rows, new_rows):
-    rb, lb = xml_lines(os.path.join(base, 'page_xml', page + '.xml'))
-    rn, ln = xml_lines(os.path.join(new, 'page_xml', page + '.xml'))
-    lost, added = unmatched(lb, ln), unmatched(ln, lb)
-    a, b = base_rows.get(page, {}), new_rows.get(page, {})
-    input_changed = any(a.get(k, '') != b.get(k, '') for k in ('pass1_px', 'pass2_px')) if a and b else False
-    sums = dict(base_lines=len(lb), new_lines=len(ln), lines_lost=len(lost), lines_added=len(added),
-                regions_changed=abs(rb - rn), layout_input_changed_pages=int(input_changed))
-    changes = [(page, i, 'lost', '', '', '', '') for i in lost] + [(page, i, 'added', '', '', '', '') for i in added]
-    return sums, changes
+# LAYOUT_PARSER, precision / recall / F1. Pairs of the assignment with IoU >= PAIR_IOU are valid (the others count as
+# no pair); a valid pair is a TP when it did not move substantially, measured in the size of its text, the height h
+# (up + down) of the base line: its baseline drifted (mean distance of the two baselines) by at most DRIFT_REL h, no
+# part of it (Hausdorff distance of the baselines: a cut or extended end) by more than HAUSDORFF_REL h, and h changed
+# by at most HEIGHT_REL. A region (no baseline, no heights): the Hausdorff distance of the outlines by at most
+# REGION_HAUSDORFF_REL of the median h of its lines (of the page's lines when it has none). FN: base lines without a
+# TP (moved or without a valid pair), FP: only new lines without a valid pair (elsewhere on the page): a moved line
+# is not an FP, it just did not pass as a TP. P = TP / (TP + FP), R = TP / base, F1 = 2PR / (P + R). IoU alone would not do: a fragment of a line 25 px long falls under IoU 0.95 when it
+# moves by 2 px. First guesses, to be tuned.
+PAIR_IOU = 0.5
+DRIFT_REL = 0.05
+HAUSDORFF_REL = 0.5
+HEIGHT_REL = 0.05
+REGION_HAUSDORFF_REL = 0.5
+SAMPLE_PX = 2.0  # the step of the points sampled along a baseline or outline
+
+
+def distances(a, b):
+    """(mean, max) distance between two curves: of points sampled every SAMPLE_PX along each to the other, both
+    directions together (the max is the Hausdorff distance)."""
+    import numpy as np
+    import shapely
+    d = []
+    for x, y in ((a, b), (b, a)):
+        steps = np.append(np.arange(0.0, x.length, SAMPLE_PX), x.length)
+        d.append(shapely.distance(shapely.line_interpolate_point(x, steps), y))
+    d = np.concatenate(d)
+    return float(d.mean()), float(d.max())
+
+
+def outline(p):
+    """The outer boundary of a polygon (of its largest part when buffer(0) split it)."""
+    return (max(p.geoms, key=lambda g: g.area) if p.geom_type == 'MultiPolygon' else p).exterior
+
+
+def line_criteria(a, b):
+    """(drift, hausdorff, height change), each relative to h of the base line a, None where not computable."""
+    h_a = sum(a[3]) if a[3] else 0
+    h_b = sum(b[3]) if b[3] else 0
+    if a[2] is None or b[2] is None or h_a <= 0:
+        return None, None, None
+    drift, haus = distances(a[2], b[2])
+    return drift / h_a, haus / h_a, abs(h_b - h_a) / h_a
+
+
+def is_tp_line(c):
+    return None not in c and c[0] <= DRIFT_REL and c[1] <= HAUSDORFF_REL and c[2] <= HEIGHT_REL
+
+
+def compare_layout_page(base, new, page):
+    """The layout comparator, the same for regions and lines: assigned one to one by the IoU of their polygons (the
+    assignment with the largest total IoU); the area the assigned pairs share, as a share of the area of the base's
+    polygons and of the new ones (what a user sees drawn around the lines); precision, recall and F1 of the pairs that
+    did not move (PAIR_IOU and the criteria above), with the largest value of each criterion; FN: base lines without a
+    TP (moved: a valid pair failing the criteria, or without a valid pair); FP: new lines without a valid pair only
+    (elsewhere on the page); of the valid pairs of lines also whether they are in another region. Not compared: categories (only YOLO layouts set them, and no
+    benchmark runs one) and the reading order (not evaluated by the benchmark yet, see docs/benchmark.md)."""
+    import statistics
+    rb, lb = page_layout(os.path.join(base, 'page_xml', page + '.xml'))
+    rn, ln = page_layout(os.path.join(new, 'page_xml', page + '.xml'))
+    sums, assigned = {}, {}
+    rm, lm = {}, {}
+    for x, m, a, b in (('regions', rm, rb, rn), ('lines', lm, lb, ln)):
+        pairs, shared, area_a, area_b = assign([e[1] for e in a], [e[1] for e in b])
+        assigned[x] = pairs
+        m.update((i, p) for i, p in pairs.items() if p[1] >= PAIR_IOU)  # the valid pairs
+        # summed over pages, only for the measures computed from them (leading _: not written): the areas (px) for the
+        # covered shares, the new count for precision / recall / F1
+        sums.update({f'_{x}_area_shared': shared, f'_{x}_area_base': area_a, f'_{x}_area_new': area_b,
+                     f'_{x}_new': len(b), f'_{x}_tp': 0, f'_{x}_moved': 0})
+    sums.update(base_regions=len(rb), regions_hausdorff_max_rel=None,
+                base_lines=len(lb), lines_drift_max_rel=None, lines_hausdorff_max_rel=None, lines_height_max_rel=None,
+                lines_region_changed=0)
+    # for the page's image: the status of every line and region, base and new (tp, moved, fn / fp)
+    status = {(x, side): ['fn' if side == 'base' else 'fp'] * n for x, side, n in
+              (('lines', 'base', len(lb)), ('lines', 'new', len(ln)), ('regions', 'base', len(rb)),
+               ('regions', 'new', len(rn)))}
+
+    def mark(x, i, j, ok):
+        status[(x, 'base')][i] = status[(x, 'new')][j] = 'tp' if ok else 'moved'
+
+    def worst(key, v):
+        if v is not None:
+            sums[key] = round(v, 4) if sums[key] is None else max(sums[key], round(v, 4))
+
+    for i, (j, iou) in assigned['lines'].items():
+        if iou < PAIR_IOU:
+            continue
+        c = line_criteria(lb[i], ln[j])
+        for key, v in zip(('lines_drift_max_rel', 'lines_hausdorff_max_rel', 'lines_height_max_rel'), c):
+            worst(key, v)
+        mark('lines', i, j, is_tp_line(c))
+        if is_tp_line(c):
+            sums['_lines_tp'] += 1
+        else:
+            sums['_lines_moved'] += 1
+    heights = {}
+    for l in lb:
+        if l[3] and sum(l[3]) > 0:
+            heights.setdefault(l[4], []).append(sum(l[3]))
+    page_h = statistics.median([h for hs in heights.values() for h in hs]) if heights else None
+    for i, (j, iou) in assigned['regions'].items():
+        if iou < PAIR_IOU:
+            continue
+        h = statistics.median(heights[rb[i][0]]) if rb[i][0] in heights else page_h
+        haus = distances(outline(rb[i][1]), outline(rn[j][1]))[1] / h if h else None
+        worst('regions_hausdorff_max_rel', haus)
+        mark('regions', i, j, haus is None or haus <= REGION_HAUSDORFF_REL)
+        if haus is None or haus <= REGION_HAUSDORFF_REL:
+            sums['_regions_tp'] += 1
+        else:
+            sums['_regions_moved'] += 1
+    region_of = {rb[i][0]: rn[j][0] for i, (j, _) in rm.items()}
+    for i, (j, _) in lm.items():
+        sums['lines_region_changed'] += region_of.get(lb[i][4]) != ln[j][4]
+    drawn = {(x, side): list(zip([e[1] for e in elems], status[(x, side)])) for x, side, elems in
+             (('lines', 'base', lb), ('lines', 'new', ln), ('regions', 'base', rb), ('regions', 'new', rn))}
+    return sums, drawn
 
 
 def compare_crops_page(page, base_rows, new_rows, base_txn, new_txn):
     import cv2
-    a, b = base_rows.get(page, {}), new_rows.get(page, {})
-    sums = dict(base_lines=int(a.get('lines') or 0), new_lines=int(b.get('lines') or 0), crops_differing=0,
-                crop_max_pixel_diff=0)
-    changes = []
+    a = base_rows.get(page, {})
+    # summed over pages for the ratios (leading _: not written)
+    sums = dict(base_lines=int(a.get('lines') or 0), _crops_lost_added=0, crop_pairs=0, _crops_differing=0,
+                _crops_drifted=0, _crops_visible=0, crop_drift_max=0.0, crop_visible_max=0.0)
+    drawn = []  # the drifted pairs and the lost and added crops, for the page's image
     if base_txn is None or new_txn is None:
-        return sums, changes
+        return sums, drawn
+
+    def count(key, kind, drift, visible):
+        if drift > CROP_PIXEL_SHARE:
+            drawn.append((key, kind, drift, visible))
+        sums['_crops_differing'] += 1
+        sums['_crops_drifted'] += drift > CROP_PIXEL_SHARE
+        sums['_crops_visible'] += visible > CROP_PIXEL_SHARE
+        sums['crop_drift_max'] = max(sums['crop_drift_max'], round(drift, 4))
+        sums['crop_visible_max'] = max(sums['crop_visible_max'], round(visible, 4))
+
     prefix = (page + '/').encode()
     keys_a = {k for k, _ in base_txn.cursor() if k.startswith(prefix)}
     keys_b = {k for k, _ in new_txn.cursor() if k.startswith(prefix)}
-    for k in sorted(keys_a | keys_b):
-        line_id = k.decode()[len(prefix):]
-        if k not in keys_a or k not in keys_b:
-            sums['crops_differing'] += 1
-            changes.append((page, line_id, 'lost' if k in keys_a else 'added', '', '', '', ''))
-            continue
+    # lost and added crops: their own measure (lost_added_crops_ratio), drawn but not in the measures of the pairs
+    for k in sorted(keys_a ^ keys_b):
+        sums['_crops_lost_added'] += 1
+        drawn.append((k, 'lost' if k in keys_a else 'added', 1.0, 1.0))
+    sums['crop_pairs'] = len(keys_a & keys_b)
+    for k in sorted(keys_a & keys_b):
         pa, pb = base_txn.get(k), new_txn.get(k)
         if pa == pb:
             continue
         ia = cv2.imdecode(np.frombuffer(pa, np.uint8), cv2.IMREAD_UNCHANGED)
         ib = cv2.imdecode(np.frombuffer(pb, np.uint8), cv2.IMREAD_UNCHANGED)
-        if ia.shape != ib.shape:
-            diff = 255
-        else:
-            diff = int(np.abs(ia.astype(np.int16) - ib.astype(np.int16)).max())
-        if diff:
-            sums['crops_differing'] += 1
-            sums['crop_max_pixel_diff'] = max(sums['crop_max_pixel_diff'], diff)
-            changes.append((page, line_id, f'crop differs by {diff}', '', '', '', ''))
-    return sums, changes
+        d = crop_diff(ia, ib)
+        if d.any():
+            count(k, 'differs' if ia.shape == ib.shape else 'resized', float((d > CROP_DRIFT_LEVELS).mean()),
+                  float((d > CROP_VISIBLE_LEVELS).mean()))
+    return sums, drawn
+
+
+def crop_diff(ia, ib):
+    """Per pixel of the larger crop (both placed at their top-left corner), the largest difference of its channels
+    where both crops have it, 255 (changed) where only one has it: a crop a few pixels longer with the same content
+    differs only in its extra pixels."""
+    def channels(x):
+        return x[..., None] if x.ndim == 2 else x
+    ia, ib = channels(ia).astype(np.int16), channels(ib).astype(np.int16)
+    if ia.shape[2] != ib.shape[2]:
+        ia, ib = (x if x.shape[2] == 3 else np.repeat(x[..., :1], 3, axis=2) for x in (ia, ib))
+    h, w = max(ia.shape[0], ib.shape[0]), max(ia.shape[1], ib.shape[1])
+    oh, ow = min(ia.shape[0], ib.shape[0]), min(ia.shape[1], ib.shape[1])
+    d = np.full((h, w), 255, np.int16)
+    d[:oh, :ow] = np.abs(ia[:oh, :ow] - ib[:oh, :ow]).max(axis=2)
+    return d
 
 
 def logits_folder(base, new):
@@ -281,12 +557,44 @@ class _Unpickler(pickle.Unpickler):
 
 
 def load_logits(folder, kind, page):
+    """({line id: its logits}, {line id: its alphabet}) of a page's stored logits."""
     path = os.path.join(folder, kind, page + '.logits')
     if not os.path.isfile(path):
-        return {}
+        return {}, {}
     with open(path, 'rb') as f:
         data = _Unpickler(f).load()
-    return {k: v for k, v in data.items() if k not in ('line_characters', 'logit_coords') and v is not None}
+    logits = {k: v for k, v in data.items() if k not in ('line_characters', 'logit_coords') and v is not None}
+    return logits, data.get('line_characters') or {}
+
+
+def char_confidences(line_id, text, logits, characters):
+    """The confidence of every character of a line's text from its logits, as pero-ocr computes them for the line
+    confidence (CTC: its probability minus that of its strongest rival in its frames; transformer: its probability);
+    None when they cannot be computed."""
+    from pero_ocr.core.confidence_estimation import get_character_confidences
+    from pero_ocr.core.layout import TextLine
+    try:
+        conf = get_character_confidences(TextLine(id=line_id, transcription=text, logits=logits,
+                                                  characters=characters))
+    except Exception:
+        return None
+    return conf if len(conf) == len(text) else None
+
+
+def conf_key(level):
+    return f'text_change_c{round(level * 100)}_ratio'
+
+
+def confident_edits(ta, tb, qa, qb, sums):
+    """Adds a line's edits and base characters per CONF_LEVELS: an edit counts at a level when every character it
+    involves is at least as confident on its side (changed: both, lost: base's, added: new's)."""
+    ops = Levenshtein.editops(ta, tb)
+    for level in CONF_LEVELS:
+        k = conf_key(level)
+        sums[f'_{k}_chars'] = sums.get(f'_{k}_chars', 0) + int((qa >= level).sum())
+        sums[f'_{k}_edits'] = sums.get(f'_{k}_edits', 0) + sum(
+            (qa[i] >= level and qb[j] >= level) if op == 'replace' else (qa[i] >= level) if op == 'delete'
+            else (qb[j] >= level) for op, i, j in ops)
 
 
 def logprobs(sparse):
@@ -299,13 +607,15 @@ def logprobs(sparse):
     return dense - np.log(np.exp(dense).sum(axis=1, keepdims=True)), stored
 
 
-def logprob_diff(a, b):
-    """The largest difference of a log-probability both sides store; None when the shapes differ."""
-    (la, sa), (lb, sb) = logprobs(a), logprobs(b)
+def frame_changes(a, b):
+    """The change of every frame (step) of a line's logits: the total variation of its probabilities, 1/2 sum |p_new -
+    p_base|, 0 to 1; None when the shapes differ. In probabilities, not log-probabilities: a CTC frame whose most likely
+    character flips (blank and a letter swapping by one frame, the text the same) changes its log-probabilities by ~8,
+    the small probabilities of noise hardly at all."""
+    (la, _), (lb, _) = logprobs(a), logprobs(b)
     if la.shape != lb.shape:
         return None
-    both = sa & sb
-    return float(np.abs(la - lb)[both].max()) if both.any() else 0.0
+    return 0.5 * np.abs(np.exp(la) - np.exp(lb)).sum(axis=1)
 
 
 ANN_KEYS = ('ann_lines', 'ann_lines_changed', 'ann_ref_chars', 'ann_edits', 'ann_errors_base', 'ann_errors_new')
@@ -328,47 +638,59 @@ def compare_annotated(a, b, refs):
 def compare_text_page(base, new, page, kind, refs):
     a = {i: (t, c) for i, t, c in read_page(base, page)}
     b = {i: (t, c) for i, t, c in read_page(new, page)}
-    sums = dict(base_lines=len(a), new_lines=len(b), lines_missing=0, lines_new=0, lines_changed=0, base_chars=0,
-                edits=0, conf_max_diff=0.0, logprob_diff=None)
-    changes = []
+    sums = dict(base_lines=len(a), new_lines=len(b), lines_lost=0, lines_added=0, _lines_changed=0, base_chars=0,
+                edits=0, _conf_lines=0, _conf_changed=0, conf_change_max=0.0)
     for i in a:
         if i not in b:
-            sums['lines_missing'] += 1
-            changes.append((page, i, 'missing', a[i][0], '', a[i][1], ''))
-    for i in b:
-        if i not in a:
-            sums['lines_new'] += 1
-            changes.append((page, i, 'new', '', b[i][0], '', b[i][1]))
-    for i in a:
-        if i not in b:
+            sums['lines_lost'] += 1
             continue
         (ta, ca), (tb, cb) = a[i], b[i]
         sums['base_chars'] += len(ta)
-        if ca and cb:
-            sums['conf_max_diff'] = max(sums['conf_max_diff'], abs(float(ca) - float(cb)))
-        elif ca != cb:
-            sums['conf_max_diff'] = max(sums['conf_max_diff'], 1.0)
+        if ta == tb and (ca or cb):
+            d = abs(float(ca) - float(cb)) if ca and cb else 1.0
+            sums['_conf_lines'] += 1
+            sums['_conf_changed'] += d > CONF_CHANGE
+            sums['conf_change_max'] = max(sums['conf_change_max'], round(d, 6))
         if ta != tb:
             sums['edits'] += Levenshtein.distance(ta, tb)
-            sums['lines_changed'] += 1
-            changes.append((page, i, 'text', ta, tb, ca, cb))
-        elif ca != cb:
-            changes.append((page, i, 'confidence', ta, tb, ca, cb))
+            sums['_lines_changed'] += 1
+    for i in b:
+        if i not in a:
+            sums['lines_added'] += 1
+    # every line of the page (base order, then the new ones), aligned: its two files; none when no text differs
+    aligned = [(i, (a.get(i) or ('',))[0], (b.get(i) or ('',))[0]) for i in list(a) + [i for i in b if i not in a]]
+    differ = aligned if any(ta != tb for _, ta, tb in aligned) else []
     if kind:
         # only lines with the same text: a transformer's logits follow its decoded text, and where the text changed
         # the text measures already tell
-        la, lb = load_logits(base, kind, page), load_logits(new, kind, page)
+        (la, ca), (lb, cb) = load_logits(base, kind, page), load_logits(new, kind, page)
         same = [i for i in la.keys() & lb.keys() if i in a and i in b and a[i][0] == b[i][0]]
-        sums['logprob_lines'] = len(same)
-        sums['logprob_shape_changed'] = sum(la[i].shape != lb[i].shape for i in same)
-        diffs = [logprob_diff(la[i], lb[i]) for i in same if la[i].shape == lb[i].shape]
-        sums['logprob_diff'] = max(diffs) if diffs else None
-    return sums, changes, compare_annotated(a, b, refs) if refs else {}
+        changes = [frame_changes(la[i], lb[i]) for i in same]
+        sums['logits_shape_changed'] = sum(c is None for c in changes)
+        changes = [c for c in changes if c is not None]
+        sums['_frames'] = sum(len(c) for c in changes)
+        sums['_frames_changed'] = sum(int((c > FRAME_CHANGE).sum()) for c in changes)
+        sums['frame_change_max'] = max((float(c.max()) for c in changes if len(c)), default=0.0)
+        # the text change by the confidence of the characters, on every line both output with logits on both sides
+        sums['conf_lines_failed'] = 0
+        for i in la.keys() & lb.keys():
+            if i not in a or i not in b:
+                continue
+            (ta, _), (tb, _) = a[i], b[i]
+            qa = char_confidences(i, ta, la[i], ca.get(i))
+            qb = qa if ta == tb else char_confidences(i, tb, lb[i], cb.get(i))
+            if qa is None or qb is None:
+                sums['conf_lines_failed'] += 1
+                continue
+            confident_edits(ta, tb, qa, qb, sums)
+    return sums, differ, compare_annotated(a, b, refs) if refs else {}
 
 
 # Adding up
 
-SUM_MAX = {'conf_max_diff', 'logprob_diff', 'crop_max_pixel_diff'}
+SUM_MAX = {'regions_hausdorff_max_rel', 'lines_drift_max_rel', 'lines_hausdorff_max_rel',
+           'lines_height_max_rel', 'conf_change_max', 'frame_change_max', 'crop_drift_max', 'crop_visible_max',
+           'gpu_peak_mb_diff'}
 
 
 def add(total, sums):
@@ -381,27 +703,76 @@ def add(total, sums):
             total[k] = total.get(k, 0) + v
 
 
-def pct(a, b):
-    return round(100.0 * a / b, 4) if b else (0.0 if not a else 100.0)
+# The columns of infer.py's pages.tsv that are not compared: the sizes of the layout's input, which follow from the
+# image and the engine's settings
+INFER_SKIP = {'page', 'image_px', 'pass1_px', 'pass2_px'}
+
+
+def infer_diffs(page, base_rows, new_rows):
+    """{<column>_diff: |new - base|} of the numeric columns of infer.py's pages.tsv for a page (seconds, peak GPU
+    memory, lines, characters, ...)."""
+    a, b = base_rows.get(page), new_rows.get(page)
+    if not a or not b:
+        return {}
+    out = {}
+    for k in a:
+        if k in INFER_SKIP or k not in b:
+            continue
+        try:
+            d = abs(float(b[k]) - float(a[k]))
+        except (TypeError, ValueError):
+            continue
+        out[f'{k}_diff'] = round(d, 3) if k == 'seconds' else int(d) if d.is_integer() else d
+    return out
+
+
+def ratio(a, b):
+    return round(a / b, 6) if b else (0.0 if not a else 1.0)
 
 
 def measures(stage, t):
     """The judged and reported measures of a row from its sums."""
     if stage in ('OCR', 'DECODER'):
-        out = dict(text_change_pct=pct(t.get('edits', 0), t.get('base_chars', 0)),
-                   missing_new_lines_pct=pct(t.get('lines_missing', 0) + t.get('lines_new', 0), t.get('base_lines', 0)),
-                   logprob_diff=t.get('logprob_diff'))
+        out = dict(text_change_ratio=ratio(t.get('edits', 0), t.get('base_chars', 0)),
+                   lines_changed_ratio=ratio(t.get('_lines_changed', 0), t.get('base_lines', 0)),
+                   lost_added_lines_ratio=ratio(t.get('lines_lost', 0) + t.get('lines_added', 0), t.get('base_lines', 0)))
+        if t.get('_conf_lines'):
+            out['conf_changed_ratio'] = round(t['_conf_changed'] / t['_conf_lines'], 6)
+        for level in CONF_LEVELS:
+            k = conf_key(level)
+            if t.get(f'_{k}_chars') is not None:
+                out[k] = ratio(t[f'_{k}_edits'], t[f'_{k}_chars'])
+        if t.get('_text_change_c90_ratio_chars') is not None:  # the size of the page for its HEAVY limit
+            out['chars_c90'] = t['_text_change_c90_ratio_chars']
+        if t.get('_frames'):
+            out['frames_changed_ratio'] = round(t['_frames_changed'] / t['_frames'], 6)
         if t.get('ann_lines'):
             chars = t['ann_ref_chars']
-            out.update(ann_text_change_pct=pct(t['ann_edits'], chars), cer_base=pct(t['ann_errors_base'], chars),
-                       cer_new=pct(t['ann_errors_new'], chars))
-            out['cer_change_pp'] = round(out['cer_new'] - out['cer_base'], 4)
+            out.update(ann_text_change_ratio=ratio(t['ann_edits'], chars), cer_base=ratio(t['ann_errors_base'], chars),
+                       cer_new=ratio(t['ann_errors_new'], chars))
+            out['cer_change'] = round(out['cer_new'] - out['cer_base'], 6)
         return out
     if stage == 'LAYOUT_PARSER':
-        return dict(layout_unmatched_pct=pct(t.get('lines_lost', 0) + t.get('lines_added', 0), t.get('base_lines', 0)),
-                    layout_input_changed_pages=t.get('layout_input_changed_pages', 0))
-    return dict(crop_lines_diff=abs(t.get('new_lines', 0) - t.get('base_lines', 0)),
-                crops_differing=t.get('crops_differing', 0))
+        out = {}
+        for x in ('lines', 'regions'):
+            shared = t.get(f'_{x}_area_shared', 0.0)
+            for side in ('base', 'new'):
+                area = t.get(f'_{x}_area_{side}', 0.0)
+                out[f'{x}_{side}_covered'] = round(shared / area, 5) if area else (1.0 if not shared else 0.0)
+            # FN: base lines without a TP (moved or without a valid pair); FP: only the new lines without a valid pair
+            # (elsewhere on the page); a moved line (a valid pair failing the criteria) is an FN, not an FP
+            tp, moved, nb, nn = (t.get(k, 0) for k in (f'_{x}_tp', f'_{x}_moved', f'base_{x}', f'_{x}_new'))
+            fn, fp = nb - tp, nn - tp - moved
+            p, r = (tp / (tp + fp) if tp + fp else 1.0), (tp / nb if nb else 1.0)
+            out.update({f'{x}_precision': round(p, 5), f'{x}_recall': round(r, 5),
+                        f'{x}_f1': round(2 * p * r / (p + r), 5) if p + r else 0.0,
+                        f'{x}_fn': fn, f'{x}_fp': fp, f'{x}_moved': moved})
+        return out
+    pairs = t.get('crop_pairs', 0)
+    return dict(lost_added_crops_ratio=ratio(t.get('_crops_lost_added', 0), t.get('base_lines', 0)),
+                crops_differing_ratio=ratio(t.get('_crops_differing', 0), pairs),
+                crops_drifted_ratio=ratio(t.get('_crops_drifted', 0), pairs),
+                crops_visible_ratio=ratio(t.get('_crops_visible', 0), pairs))
 
 
 def resources(pages, base_rows, new_rows):
@@ -422,7 +793,9 @@ def rounded(sums):
     return {k: (round(v, 6) if isinstance(v, float) else v) for k, v in sums.items()}
 
 
-def compare_unit(uid, base, new, lists, refs):
+def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None):
+    """The rows of a unit: per page list and per page; with folder, what differs on its WARN and HEAVY pages in
+    <folder>/pages_that_differ/: an image (layout, cropper) or the lines whose text differs (OCR, decoder)."""
     stage = uid.split('/')[0]
     base_rows, new_rows = pages_tsv(base), pages_tsv(new)
     if stage in ('OCR', 'DECODER'):
@@ -444,16 +817,18 @@ def compare_unit(uid, base, new, lists, refs):
     if stage == 'OCR':
         kind = logits_folder(base, new)
 
-    page_rows, changes, ann = [], [], {}
+    page_rows, ann, drawn = [], {}, {}
     for page in pages:
         if stage in ('OCR', 'DECODER'):
-            sums, ch, ann[page] = compare_text_page(base, new, page, kind, refs.get(page))
+            sums, drawn[page], ann[page] = compare_text_page(base, new, page, kind, refs.get(page))
         elif stage == 'LAYOUT_PARSER':
-            sums, ch = compare_layout_page(base, new, page, base_rows, new_rows)
+            sums, drawn[page] = compare_layout_page(base, new, page)
         else:
-            sums, ch = compare_crops_page(page, base_rows, new_rows, *txns)
+            sums, drawn[page] = compare_crops_page(page, base_rows, new_rows, *txns)
+        sums.update(infer_diffs(page, base_rows, new_rows))
+        if stage == 'LINE_CROPPER':  # the count of the lines cropped: lost_added_crops_ratio tells which
+            sums.pop('lines_diff', None)
         page_rows.append((page, sums))
-        changes += ch
 
     groups = {ALL: pages}
     for name, members in lists.items():
@@ -470,17 +845,163 @@ def compare_unit(uid, base, new, lists, refs):
                 add(total, ann[p][name])
         row = dict(dict(unit=uid, page_list=name, pages=len(sel)), **rounded(total))
         row.update(measures(stage, total), **resources(sel, base_rows, new_rows))
-        row['verdict'], row['why'] = judge(row, can_fail=name == ALL)
+        row['verdict'], row['why'] = judge(row, stage, can_fail=name == ALL)
         list_rows.append(row)
     pages_out = []
     for p, sums in page_rows:
         sums = dict(sums, **ann.get(p, {}).get(ALL, {}))
         row = dict(dict(unit=uid, page=p), **rounded(sums))
         row.update(measures(stage, sums))
-        row['verdict'], row['why'] = judge(row, can_fail=False)
+        row['verdict'], row['why'] = judge(row, stage, can_fail=False)
+        if heavy(row, stage):
+            row['verdict'] = HEAVY
         pages_out.append(row)
+    if folder:
+        for r in pages_out:
+            if r['verdict'] in (WARN, HEAVY) and drawn.get(r['page']):
+                path = os.path.join(folder, DIFFER, r['page'])
+                if stage == 'LAYOUT_PARSER':
+                    draw_layout(path + '.png', r['page'], drawn[r['page']], dataset, r)
+                elif stage == 'LINE_CROPPER':
+                    draw_crops(path + '.png', r['page'], drawn[r['page']], *txns, r)
+                else:
+                    write_differ(path, drawn[r['page']])
     only = dict(pages_base_only=len(pa - pb), pages_new_only=len(pb - pa))
-    return list_rows, pages_out, changes, only, (kind or '')
+    return list_rows, pages_out, only, (kind or '')
+
+
+# What differs on the WARN and HEAVY pages, next to pages.tsv, to see at a glance: an image (layout, cropper) or the
+# lines whose text differs (OCR, decoder). They show the pages' content: only for the private records, never referred
+# to from summary.md.
+
+DIFFER = 'pages_that_differ'
+
+
+def write_differ(path, lines):
+    """A page's text as two files, <page>.base.txt and <page>.new.txt, to compare with a diff tool (meld): every line of
+    the page as `line_id<TAB>text`, the same lines in the same order in both (empty text: a line only the other side
+    output)."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    for side, k in (('base', 1), ('new', 2)):
+        with open(f'{path}.{side}.txt', 'w', encoding='utf-8') as f:
+            f.writelines(f'{line[0]}\t{line[k]}\n' for line in lines)
+
+IMAGE_CROPS = 30          # at most this many crops on a page's image, the most drifted first
+PANEL_HEIGHT = 1600       # a layout image: each side scaled to at most this height
+
+
+def to_bgr(img):
+    import cv2
+    if img.ndim == 2:
+        return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+    return img[:, :, :3] if img.shape[2] == 4 else img
+
+
+def caption(width, text, height=22):
+    """A white bar with text, at least width wide and as wide as its text."""
+    import cv2
+    width = max(width, cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.45, 1)[0][0] + 8)
+    bar = np.full((height, width, 3), 255, np.uint8)
+    cv2.putText(bar, text, (4, height - 7), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 1, cv2.LINE_AA)
+    return bar
+
+
+def stack(blocks, width):
+    """The blocks one under another, padded to width with white."""
+    rows = []
+    for b in blocks:
+        if b.shape[1] < width:
+            b = np.hstack([b, np.full((b.shape[0], width - b.shape[1], 3), 255, np.uint8)])
+        rows.append(b)
+    return np.vstack(rows)
+
+
+def draw_crops(path, page, drawn, base_txn, new_txn, row):
+    """Per drifted crop (the most drifted first): its base and new crop and where they differ, on the base crop
+    lightened: red the drifted pixels (over CROP_DRIFT_LEVELS), dark red the visibly changed (over CROP_VISIBLE_LEVELS)."""
+    import cv2
+    items = sorted(drawn, key=lambda d: -d[2])
+    blocks = []
+    for key, kind, drift, visible in items[:IMAGE_CROPS]:
+        imgs = []
+        for txn in (base_txn, new_txn):
+            data = txn.get(key)
+            imgs.append(to_bgr(cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)) if data else None)
+        a, b = imgs
+        w = max(x.shape[1] for x in imgs if x is not None)
+        h = max(x.shape[0] for x in imgs if x is not None)
+        empty = np.full((h, w, 3), 235, np.uint8)
+        parts = [caption(w, f"{key.decode()[len(page) + 1:]}  {kind}  drifted pixels {drift:.3f}  "
+                                      f"visibly changed {visible:.3f}"),
+                 a if a is not None else empty, b if b is not None else empty]
+        if kind in ('differs', 'resized'):
+            d = crop_diff(a, b)
+            diff = np.full(d.shape + (3,), 255, np.uint8)
+            diff[:a.shape[0], :a.shape[1]] = (a * 0.3 + 255 * 0.7).astype(np.uint8)
+            diff[d > CROP_DRIFT_LEVELS] = (0, 0, 255)
+            diff[d > CROP_VISIBLE_LEVELS] = (0, 0, 120)
+            parts.append(diff)
+        parts.append(np.full((8, w, 3), 255, np.uint8))
+        blocks.append(stack(parts, max(p.shape[1] for p in parts)))
+    head = caption(max(b.shape[1] for b in blocks), f"{page}  {row['verdict']}  {row.get('why') or ''}  crops drifted {len(items)}"
+                          + (f", the first {IMAGE_CROPS} shown" if len(items) > IMAGE_CROPS else '')
+                          + f"  rows: base, new, where they differ (red: by more than {CROP_DRIFT_LEVELS} grey levels, "
+                            f"dark red: by more than {CROP_VISIBLE_LEVELS})")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cv2.imwrite(path, stack([head] + blocks, max(b.shape[1] for b in [head] + blocks)))
+
+
+def page_image(dataset, page):
+    import cv2
+    import glob
+    if not dataset:
+        return None
+    for f in sorted(glob.glob(os.path.join(dataset, 'images', glob.escape(page) + '.*'))):
+        img = cv2.imread(f, cv2.IMREAD_COLOR)
+        if img is not None:
+            return img
+    return None
+
+
+# (BGR colour, thickness): the same (TP) thin, the rest thick
+LINE_STYLE = {'tp': ((60, 160, 60), 1), 'moved': ((0, 140, 255), 3), 'fn': ((0, 0, 230), 3), 'fp': ((0, 0, 230), 3)}
+REGION_STYLE = {'tp': ((200, 120, 40), 1), 'moved': ((200, 0, 200), 4), 'fn': ((200, 0, 200), 4),
+                'fp': ((200, 0, 200), 4)}
+
+
+def draw_layout(path, page, drawn, dataset, row):
+    """The page twice, base and new side by side, with their regions and lines: thin when they are the same (TP),
+    thick when they moved (orange lines) or have no counterpart (red lines); regions purple when not the same."""
+    import cv2
+    img = page_image(dataset, page)
+    if img is None:  # no benchmark data: a white page as large as the layout
+        polys = [p for k in drawn.values() for p, _ in k if p is not None and not p.is_empty]
+        x1 = int(max(p.bounds[2] for p in polys)) + 20 if polys else 1000
+        y1 = int(max(p.bounds[3] for p in polys)) + 20 if polys else 1000
+        img = np.full((y1, x1, 3), 255, np.uint8)
+    scale = min(1.0, PANEL_HEIGHT / img.shape[0])
+    background = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else img.copy()
+    background = (background * 0.6 + 255 * 0.4).astype(np.uint8)  # lighter: the outlines stand out
+    panels = []
+    for side in ('base', 'new'):
+        canvas = background.copy()
+        for x, styles in (('regions', REGION_STYLE), ('lines', LINE_STYLE)):
+            for status in ('tp', 'moved', 'fn', 'fp'):  # what did not pass on top
+                colour, width = styles[status]
+                for poly, st in drawn[(x, side)]:
+                    if st != status or poly is None or poly.is_empty:
+                        continue
+                    pts = np.round(np.asarray(outline(poly).coords) * scale).astype(np.int32)
+                    cv2.polylines(canvas, [pts], True, colour, width, cv2.LINE_AA)
+        n = {st: sum(s == st for _, s in drawn[('lines', side)]) for st in ('moved', 'fn', 'fp')}
+        label = f"{side}: lines moved {n['moved']}, " + (f"FN {n['fn']}" if side == 'base' else f"FP {n['fp']}")
+        panels.append(np.vstack([caption(canvas.shape[1], label), canvas]))
+    gap = np.full((panels[0].shape[0], 12, 3), 255, np.uint8)
+    body = np.hstack([panels[0], gap, panels[1]])
+    head = caption(body.shape[1], f"{page}  {row['verdict']}  {row.get('why') or ''}  thin: the same; thick: moved "
+                                  "(orange), no counterpart (red); regions purple when not the same")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cv2.imwrite(path, np.vstack([head, body]))
 
 
 # Writing
@@ -489,7 +1010,9 @@ def write_tsv(path, rows, first=()):
     if not rows:
         open(path, 'w').close()
         return
-    keys = list(first) + [k for r in rows for k in r if k not in first]
+    # a leading _: an intermediate sum, not written; nor a column empty in every row (e.g. GPU memory of the cropper)
+    present = {k for r in rows for k, v in r.items() if not k.startswith('_') and v not in (None, '')}
+    keys = [k for k in first if k in present] + [k for r in rows for k in r if k not in first and k in present]
     keys = list(dict.fromkeys(keys))
     with open(path, 'w', newline='') as f:
         w = csv.DictWriter(f, keys, delimiter='\t', lineterminator='\n', extrasaction='ignore')
@@ -501,8 +1024,12 @@ def write_tsv(path, rows, first=()):
 def fmt(v, digits=3):
     if v is None or v == '':
         return '–'
+    if isinstance(v, float) and 0.99 <= v < 1:  # a share close to 1 (covered): its distance to 1 matters
+        digits = max(digits, 5)
     if isinstance(v, float):
-        return f'{v:.{digits}g}' if v and abs(v) < 0.01 else f'{v:.{digits}f}'.rstrip('0').rstrip('.') or '0'
+        if v and abs(v) < 1:  # a ratio: its significant digits, never an exponent (0.000066, not 6.6e-05)
+            digits = min(max(digits, digits - 1 - math.floor(math.log10(abs(v)))), 10)
+        return f'{v:.{digits}f}'.rstrip('0').rstrip('.') or '0'
     return str(v)
 
 
@@ -614,28 +1141,27 @@ def compare_benchmark(name, base_rec, new_rec, base_label, new_label, dataset, e
     ub, un = units_of(base_rec), units_of(new_rec)
     unit_rows, list_rows, page_rows = [], [], []
     out = os.path.join(new_rec, 'consistency', base_label)
-    os.makedirs(out, exist_ok=True)
+    if os.path.isdir(out):
+        import shutil
+        shutil.rmtree(out)  # derived from the records: written again completely
+    os.makedirs(out)
     for uid in sorted(ub.keys() & un.keys(), key=lambda u: (STAGES.index(u.split('/')[0]), u)):
         stage = uid.split('/')[0]
         print(f'{name}: {uid}', file=sys.stderr)
-        lr, pr, changes, only, kind = compare_unit(uid, ub[uid], un[uid], lists, refs)
+        lr, pr, only, kind = compare_unit(uid, ub[uid], un[uid], lists, refs, dataset, os.path.join(out, uid))
         ea, eb = read_json(os.path.join(ub[uid], 'engine.json')), read_json(os.path.join(un[uid], 'engine.json'))
         engine_changed = (ea.get('files'), ea.get('config')) != (eb.get('files'), eb.get('config'))
         verdict = max((r['verdict'] for r in lr), key=RANK.get, default=PASS)
+        # its why: the measures over their limits in the rows with the unit's verdict (no page names: summary.md is public)
+        why = sorted({k for r in lr if r['verdict'] == verdict for k in r['why'].split()})
         if verdict == FAIL and any(fnmatch.fnmatch(uid, p) or p in (stage, uid.split('/', 1)[1]) for p in expected):
             verdict = EXPECTED
         total = next(r for r in lr if r['page_list'] == ALL)
-        unit_rows.append(dict(total, stage=stage, unit=uid.split('/', 1)[1], verdict=verdict,
+        unit_rows.append(dict(total, stage=stage, unit=uid.split('/', 1)[1], verdict=verdict, why=' '.join(why),
                               engine_changed=engine_changed, logits=kind, **only))
         list_rows += lr
         page_rows += pr
-        if changes:
-            d = os.path.join(out, 'lines', stage)
-            os.makedirs(d, exist_ok=True)
-            with open(os.path.join(d, uid.split('/', 1)[1] + '.tsv'), 'w', newline='') as f:
-                w = csv.writer(f, **DIALECT)
-                w.writerow(['page', 'line_id', 'change', 'base_text', 'new_text', 'base_confidence', 'new_confidence'])
-                w.writerows(changes)
+        write_unit(os.path.join(out, uid), unit_rows[-1], lr, pr)
     env_a = read_json(os.path.join(base_rec, 'environment.json'))
     env_b = read_json(os.path.join(new_rec, 'environment.json'))
     pages_a = read_json(os.path.join(base_rec, 'benchmark.json')).get('pages')
@@ -648,41 +1174,137 @@ def compare_benchmark(name, base_rec, new_rec, base_label, new_label, dataset, e
                 tolerances=TOLERANCES, expected=expected)
     with open(os.path.join(out, 'run.json'), 'w') as f:
         json.dump(info, f, indent=1)
-    first = ('stage', 'unit', 'verdict', 'pages')
-    write_tsv(os.path.join(out, 'units.tsv'), unit_rows, first)
-    write_tsv(os.path.join(out, 'unit_lists.tsv'), list_rows, ('unit', 'page_list', 'verdict', 'pages'))
-    write_tsv(os.path.join(out, 'pages.tsv'), page_rows, ('unit', 'page', 'verdict'))
-    write_report(os.path.join(out, 'report.md'), info, unit_rows, list_rows, page_rows)
+    write_tsv(os.path.join(out, 'units.tsv'), unit_rows, ('stage', 'unit', 'verdict', 'why', 'pages'))
+    write_report(os.path.join(out, 'report.md'), info, unit_rows)
     write_summary(os.path.join(out, 'summary.md'), info, unit_rows)
     print(os.path.join(out, 'report.md'))
     return unit_rows, compat
 
 
 MEASURE_COLS = {
-    'OCR': [('text_change_pct', 'text change %'), ('lines_changed', 'lines changed'),
-            ('missing_new_lines_pct', 'missing+new %'), ('conf_max_diff', 'max conf diff'),
-            ('logprob_diff', 'max logprob diff (same text)'), ('ann_text_change_pct', 'annotated: text change %'),
-            ('cer_base', 'CER base %'), ('cer_new', 'CER new %'), ('cer_change_pp', 'CER change pp')],
-    'DECODER': [('text_change_pct', 'text change %'), ('lines_changed', 'lines changed'),
-                ('missing_new_lines_pct', 'missing+new %'), ('conf_max_diff', 'max conf diff'),
-                ('ann_text_change_pct', 'annotated: text change %'), ('cer_base', 'CER base %'), ('cer_new', 'CER new %'),
-                ('cer_change_pp', 'CER change pp')],
-    'LAYOUT_PARSER': [('layout_unmatched_pct', 'unmatched lines %'), ('lines_lost', 'lost'), ('lines_added', 'added'),
-                      ('regions_changed', 'regions +-'), ('layout_input_changed_pages', 'input changed (pages)')],
-    'LINE_CROPPER': [('crop_lines_diff', 'lines diff'), ('crops_differing', 'crops differing'),
-                     ('crop_max_pixel_diff', 'max pixel diff')],
+    'OCR': [('text_change_ratio', 'text change (of base chars)'), ('lines_changed_ratio', 'lines changed (of base lines)'),
+            ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
+            ('frames_changed_ratio', 'logit frames changed (same text)'),
+            ('text_change_c0_ratio', 'text change, lines with logits'),
+            ('text_change_c50_ratio', 'text change, chars conf >= 0.5'),
+            ('text_change_c80_ratio', 'text change, chars conf >= 0.8'),
+            ('text_change_c90_ratio', 'text change, chars conf >= 0.9'),
+            ('ann_text_change_ratio', 'annotated: text change (of ref chars)'),
+            ('cer_base', 'CER base'), ('cer_new', 'CER new'), ('cer_change', 'CER change')],
+    'DECODER': [('text_change_ratio', 'text change (of base chars)'), ('lines_changed_ratio', 'lines changed (of base lines)'),
+                ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
+                ('ann_text_change_ratio', 'annotated: text change (of ref chars)'), ('cer_base', 'CER base'),
+                ('cer_new', 'CER new'), ('cer_change', 'CER change')],
+    'LAYOUT_PARSER': [('regions_f1', 'regions F1'), ('regions_precision', 'regions P'), ('regions_recall', 'regions R'),
+                      ('regions_fn', 'regions FN'), ('regions_moved', 'regions moved'), ('regions_fp', 'regions FP'),
+                      ('regions_base_covered', 'regions: base covered'), ('regions_new_covered', 'regions: new covered'),
+                      ('lines_f1', 'lines F1'), ('lines_precision', 'lines P'), ('lines_recall', 'lines R'),
+                      ('lines_fn', 'lines FN'), ('lines_moved', 'lines moved'), ('lines_fp', 'lines FP'),
+                      ('lines_base_covered', 'lines: base covered'), ('lines_new_covered', 'lines: new covered'),
+                      ('lines_region_changed', 'lines in another region')],
+    'LINE_CROPPER': [('lost_added_crops_ratio', 'lost+added crops (of base lines)'),
+                     ('crops_differing_ratio', 'crops differing (of pairs)'),
+                     ('crops_drifted_ratio', 'crops drifted (of pairs)'),
+                     ('crops_visible_ratio', 'crops visibly changed (of pairs)'),
+                     ('crop_drift_max', 'max drifted pixels in a pair'),
+                     ('crop_visible_max', 'max visibly changed pixels in a pair')],
 }
+
+
+# The order of the columns of a unit's pages.tsv and page_lists.tsv (columns not named follow in their own order)
+RESOURCE_COLS = ('seconds_diff', 'seconds_ratio', 'gpu_peak_mb_diff', 'gpu_peak_mb_ratio')
+STAGE_COLS = {
+    'LAYOUT_PARSER': ('regions_f1', 'regions_precision', 'regions_recall', 'regions_fn', 'regions_moved', 'regions_fp',
+                      'base_regions',
+                      'regions_base_covered', 'regions_new_covered', 'regions_hausdorff_max_rel',
+                      'lines_f1', 'lines_precision', 'lines_recall', 'lines_fn', 'lines_moved', 'lines_fp', 'base_lines',
+                      'lines_base_covered', 'lines_new_covered', 'lines_drift_max_rel', 'lines_hausdorff_max_rel',
+                      'lines_height_max_rel', 'lines_region_changed'),
+    'LINE_CROPPER': ('base_lines', 'lost_added_crops_ratio', 'crop_pairs', 'crops_differing_ratio', 'crops_drifted_ratio',
+                     'crops_visible_ratio', 'crop_drift_max', 'crop_visible_max'),
+    'OCR': ('base_lines', 'text_change_ratio', 'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
+            'conf_changed_ratio', 'conf_change_max', 'frames_changed_ratio', 'frame_change_max', 'logits_shape_changed',
+            'text_change_c0_ratio', 'text_change_c50_ratio', 'text_change_c80_ratio', 'text_change_c90_ratio',
+            'chars_c90', 'conf_lines_failed',
+            'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change'),
+}
+STAGE_COLS['DECODER'] = STAGE_COLS['OCR']
 
 
 def overall(unit_rows):
     return max((r['verdict'] for r in unit_rows), key=RANK.get, default=PASS)
 
 
-def write_report(path, info, unit_rows, list_rows, page_rows):
+def severity(stage, row):
+    """The sort key of a page within its verdict, the worst first: layout the lower of the two F1, cropper the lost and
+    added crops, the visible and drifted ratios; OCR, decoder the text change, the lines lost or added, the logit frames
+    changed."""
+    def num(k, default):
+        return default if row.get(k) in (None, '') else float(row[k])
+    if stage == 'LAYOUT_PARSER':
+        return (min(num('lines_f1', 1.0), num('regions_f1', 1.0)),)
+    if stage == 'LINE_CROPPER':
+        return tuple(-num(k, 0.0) for k in ('lost_added_crops_ratio', 'crops_visible_ratio', 'crops_drifted_ratio'))
+    return tuple(-num(k, 0.0) for k in ('text_change_ratio', 'lost_added_lines_ratio', 'frames_changed_ratio'))
+
+
+def write_unit(folder, row, list_rows, page_rows):
+    """A unit's folder, at the unit's path in the records: report.md, page_lists.tsv, pages.tsv (pages_that_differ/ is
+    written by compare_unit)."""
+    stage = row['stage']
+    os.makedirs(folder, exist_ok=True)
+    # all pages first (the row the unit is judged by), then the page lists
+    lists = [r for r in list_rows if r['page_list'] == ALL] + sorted(
+        [r for r in list_rows if r['page_list'] != ALL], key=lambda r: (-RANK[r['verdict']], r['page_list']))
+    pages = sorted(page_rows, key=lambda r: (-RANK[r['verdict']], *severity(stage, r), r['page']))
+    # the unit is the folder: not repeated in its rows; the columns: what every engine has (time, GPU memory) first,
+    # then the stage's own
+    first = RESOURCE_COLS + STAGE_COLS.get(stage, ())
+    write_tsv(os.path.join(folder, 'page_lists.tsv'), [{k: v for k, v in r.items() if k != 'unit'} for r in lists],
+              ('page_list', 'verdict', 'why', 'pages') + first)
+    write_tsv(os.path.join(folder, 'pages.tsv'), [{k: v for k, v in r.items() if k != 'unit'} for r in pages],
+              ('page', 'verdict', 'why') + first)
+    cols = MEASURE_COLS[stage]
+    # the unit's table: its measures, then time and GPU memory new / base (GPU only where the stage has it)
+    res_cols = cols + [(k, c) for k, c in (('seconds_ratio', 'time new/base'), ('gpu_peak_mb_ratio', 'GPU mem new/base'))
+                       if row.get(k) is not None]
+    L = [f"# {row['verdict']}: `{stage}/{row['unit']}`", '',
+         f"Why: {row.get('why') or '–'}. Pages compared: {row['pages']}"
+         + (f"; only in base {row['pages_base_only']}, only in new {row['pages_new_only']}"
+            if row['pages_base_only'] or row['pages_new_only'] else '') + '.'
+         + (' The engine changed (its files or config differ).' if row['engine_changed'] else ''), '',
+         '| ' + ' | '.join(c for _, c in res_cols) + ' |', '|' + '---|' * len(res_cols),
+         '| ' + ' | '.join(fmt(row.get(k)) for k, _ in res_cols) + ' |', '']
+    if lists:
+        L += ['## Page lists', '', '| verdict | why | page list | pages | ' + ' | '.join(c for _, c in cols) + ' |',
+              '|' + '---|' * (len(cols) + 4)]
+        L += [f"| {r['verdict']} | {r.get('why') or '–'} | {r['page_list']} | {r['pages']} | "
+              + ' | '.join(fmt(r.get(k)) for k, _ in cols) + ' |' for r in lists]
+        L.append('')
+    differ = [r for r in pages if r['verdict'] != PASS]
+    if differ:
+        def page_cell(p):  # with links to what differs on it (its image, or its text base and new), when written
+            png, base, new = (os.path.join(DIFFER, p + ext) for ext in ('.png', '.base.txt', '.new.txt'))
+            if os.path.exists(os.path.join(folder, png)):
+                return f"[`{p}`]({png})"
+            if os.path.exists(os.path.join(folder, base)):
+                return f"`{p}` ([base]({base}), [new]({new}))"
+            return f"`{p}`"
+        L += ['## Pages with warnings', '', '| verdict | why | page | ' + ' | '.join(c for _, c in cols) + ' |',
+              '|' + '---|' * (len(cols) + 3)]
+        L += [f"| {r['verdict']} | {r.get('why') or '–'} | {page_cell(r['page'])} | "
+              + ' | '.join(fmt(r.get(k)) for k, _ in cols) + ' |' for r in differ]
+        L.append('')
+    with open(os.path.join(folder, 'report.md'), 'w') as f:
+        f.write('\n'.join(L) + '\n')
+
+
+def write_report(path, info, unit_rows):
     L = [f"# Consistency: {info['benchmark']}, {info['new']} against {info['base']}", '',
          f"Verdict: **{overall(unit_rows)}** ({', '.join(f'{v} {n}' for v, n in counts(unit_rows))}).", '',
          f"Records: base `{info['base']}/{info['benchmark']}`, new `{info['new']}/{info['benchmark']}` (commits, or free "
-         f"runs by their folder name).", '']
+         f"runs by their folder name). Every unit has a folder here at its path in the records, `<STAGE>/<unit>/`: "
+         f"its report, its measures per page list and page, and the differences themselves.", '']
     if info['logits_compatibility']:
         L += ['## ⚠ LOGITS COMPATIBILITY WARNING', ''] + [f'- **{w}**' for w in info['logits_compatibility']] + ['']
     if info['environment_differences']:
@@ -707,28 +1329,15 @@ def write_report(path, info, unit_rows, list_rows, page_rows):
                 notes.append('engine changed')
             if r['pages_base_only'] or r['pages_new_only']:
                 notes.append(f"pages only in base {r['pages_base_only']}, only in new {r['pages_new_only']}")
-            unit = f"`{r['unit']}`" + (f" ({'; '.join(notes)})" if notes else '')
-            L.append(f"| {r['verdict']} | {r.get('why') or '–'} | {unit} | {r['pages']} | " + ' | '.join(fmt(r.get(k)) for k, _ in cols)
+            unit = f"[`{r['unit']}`]({stage}/{r['unit']}/report.md)" + (f" ({'; '.join(notes)})" if notes else '')
+            L.append(f"| {r['verdict']} | {r.get('why') or '–'} | {unit} | {r['pages']} | "
+                     + ' | '.join(fmt(r.get(k)) for k, _ in cols)
                      + f" | {fmt(r.get('seconds_ratio'))} | {fmt(r.get('gpu_peak_mb_ratio'))} |")
         L.append('')
-    bad = [r for r in unit_rows if r['verdict'] != PASS]
-    if bad:
-        L += ['## Where the units differ', '']
-        for r in sorted(bad, key=lambda r: (-RANK[r['verdict']], r['stage'], r['unit'])):
-            uid = f"{r['stage']}/{r['unit']}"
-            cols = MEASURE_COLS[r['stage']]
-            L += [f"### {r['verdict']}: `{uid}`", '', '| verdict | why | page list | pages | ' + ' | '.join(c for _, c in cols)
-                  + ' |', '|' + '---|' * (len(cols) + 4)]
-            for lr in sorted([x for x in list_rows if x['unit'] == uid and x['page_list'] != ALL],
-                             key=lambda x: (-RANK[x['verdict']], x['page_list'])):
-                L.append(f"| {lr['verdict']} | {lr.get('why') or '–'} | {lr['page_list']} | {lr['pages']} | " + ' | '.join(fmt(lr.get(k)) for k, _ in cols) + ' |')
-            worst = sorted([p for p in page_rows if p['unit'] == uid and p['verdict'] != PASS],
-                           key=lambda p: (-RANK[p['verdict']], p['page']))[:10]
-            if worst:
-                L += ['', 'Pages: ' + ', '.join(f"`{p['page']}` ({p['verdict']})" for p in worst)]
-            L += ['', f"Lines: `lines/{r['stage']}/{r['unit']}.tsv`", '']
     L += ['## Tolerances (warn above, fail above)', '']
-    L += [f'- {k}: {w if w is not None else "–"}, {f if f is not None else "–"}' for k, (w, f) in TOLERANCES.items()]
+    for st in STAGES:
+        L += [f'- {st} {k}: {w if w is not None else "–"}, {f if f is not None else "–"}'
+              for k, (w, f) in TOLERANCES[st].items()]
     with open(path, 'w') as f:
         f.write('\n'.join(L) + '\n')
 
@@ -757,21 +1366,24 @@ def write_summary(path, info, unit_rows):
         if not rows:
             continue
         if stage in ('OCR', 'DECODER'):
-            diff = f"text change {fmt(max(r['text_change_pct'] for r in rows))} %, missing+new lines " \
-                   f"{fmt(max(r['missing_new_lines_pct'] for r in rows))} %"
-            probs_ = [r['logprob_diff'] for r in rows if r.get('logprob_diff') is not None]
-            if probs_:
-                diff += f', log-probability {fmt(max(probs_))}'
-            ann_rows = [r for r in rows if r.get('cer_change_pp') is not None]
+            diff = f"text change {fmt(max(r['text_change_ratio'] for r in rows))}, lost+added lines " \
+                   f"{fmt(max(r['lost_added_lines_ratio'] for r in rows))}"
+            frames = [r['frames_changed_ratio'] for r in rows if r.get('frames_changed_ratio') is not None]
+            if frames:
+                diff += f', logit frames changed {fmt(max(frames))}'
+            ann_rows = [r for r in rows if r.get('cer_change') is not None]
             if ann_rows:
-                worst = max(ann_rows, key=lambda r: abs(r['cer_change_pp']))
-                diff += f"; annotated lines: text change {fmt(max(r['ann_text_change_pct'] for r in ann_rows))} %, " \
-                        f"CER change {worst['cer_change_pp']:+.3f} pp (largest)"
+                worst = max(ann_rows, key=lambda r: abs(r['cer_change']))
+                diff += f"; annotated lines: text change {fmt(max(r['ann_text_change_ratio'] for r in ann_rows))}, " \
+                        f"CER change {'+' if worst['cer_change'] > 0 else ''}{fmt(worst['cer_change'])} (largest)"
         elif stage == 'LAYOUT_PARSER':
-            diff = f"unmatched lines {fmt(max(r['layout_unmatched_pct'] for r in rows))} %, input size changed on " \
-                   f"{max(r['layout_input_changed_pages'] for r in rows)} pages"
+            diff = ', '.join(f"{x} F1 {fmt(min(r[x + '_f1'] for r in rows), 5)} (covered: base "
+                             f"{fmt(min(r[x + '_base_covered'] for r in rows), 5)}, new "
+                             f"{fmt(min(r[x + '_new_covered'] for r in rows), 5)})" for x in ('regions', 'lines'))
         else:
-            diff = f"lines {max(r['crop_lines_diff'] for r in rows)}, crops differing {max(r['crops_differing'] for r in rows)}"
+            diff = f"lost+added crops {fmt(max(r['lost_added_crops_ratio'] for r in rows))} (of base lines); " \
+                   f"crops drifted {fmt(max(r['crops_drifted_ratio'] for r in rows))}, visibly changed " \
+                   f"{fmt(max(r['crops_visible_ratio'] for r in rows))} (of pairs)"
         L.append(f"| {stage} | {len(rows)} | {', '.join(f'{v} {n}' for v, n in counts(rows))} | {diff} |")
     changed = sum(1 for r in unit_rows if r['engine_changed'])
     if changed:
@@ -785,7 +1397,7 @@ def main():
     p.add_argument('--base', required=True, help='a commit with records in --results, or a free run\'s folder')
     p.add_argument('--new', help='the same (default: the current commit)')
     p.add_argument('--results', default=os.environ.get('PERO_INFERENCE'))
-    p.add_argument('--data', default=os.environ.get('PERO_TEST_DATA'), help='the benchmarks (only for page lists)')
+    p.add_argument('--data', default=os.environ.get('PERO_TEST_DATA'), help='the benchmarks, optional: only their page lists and test lists, for detail')
     p.add_argument('--benchmarks', nargs='*', help='only these benchmarks')
     p.add_argument('--expected', nargs='*', default=[],
                    help='units whose failure is a deliberate change: a unit name, a stage, or a glob over <STAGE>/<unit>')

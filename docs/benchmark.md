@@ -59,3 +59,16 @@ seconds, peak GPU memory and the counts of its stage). Keep them so:
   `alto.1in64/`), not into a general bag of fields.
 - Counts in `pages.tsv` are taken where the engine works, even when they could be derived from the records later:
   they are the check of the records.
+
+## Not evaluated yet: the layout
+
+The benchmark does not evaluate how good a layout is, neither the regions and lines nor their reading order. The
+benchmarks have no reference layouts: their PAGE XML is right only for the annotated lines (their baselines), regions
+and unannotated lines are missing and the order is not known to be correct, so any score would be unfair. `infer.py`
+records the layout engines' PAGE XML, `score.py` does not score it, and `consistency.py` compares the layouts of two
+commits with each other (regions and lines, not their order), never with a reference.
+
+Evaluating it needs, before anything else, benchmark pages with reference layouts known to be correct: acquire them
+for the existing benchmarks (regions, all lines, the reading order) or prepare a new benchmark for the layout. Then
+it is added to all three: what `infer.py` records of it, how `score.py` scores it against the reference, and, for
+the reading order, what `consistency.py` compares between two commits and with which tolerances.

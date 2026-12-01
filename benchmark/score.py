@@ -7,8 +7,8 @@
     python benchmark/score.py --out ~/bench/try1       # the records of a free run (infer.py --out)
 
 Reads the records of each benchmark, <commit>/<benchmark>/ (or <out>/<benchmark>/), and <data>/<benchmark>/test_lists/,
-writes <commit>/<benchmark>/score/: cer.tsv,
-layout.tsv and report.md, and lines/<OCR or DECODER>/<unit>/<test list>.txt: the unit's output on exactly the lines
+writes <commit>/<benchmark>/score/: cer.tsv and
+report.md, and lines/<OCR or DECODER>/<unit>/<test list>.txt: the unit's output on exactly the lines
 of the test list, in its order and format, to compare with the test list (or another unit's) line by line, e.g. in
 meld. Run it again after more units were inferred; it scores whatever is there.
 
@@ -28,15 +28,8 @@ vowel with umlaut or diaeresis, and long s to s; the "modern_german" test sets o
 that write long s and models that write s are then scored alike; the modernized CER is what the older benchmarks
 reported.
 
-Layout (LAYOUT_PARSER/ units): the annotated lines of the test lists are the reference (the benchmark's PAGE XML; only
-their baselines are known to be right, regions are not annotated). A reference baseline is sampled at 20 points; a
-point is covered by a detected line if its distance to the detected baseline is below half the reference line's
-height and it projects inside the detected baseline. The best detected line of a reference line is the one that
-covers most points.
-    found       the share of reference lines whose best detected line covers at least half of them
-    coverage    the mean share of points the best detected line covers
-    offset      the mean distance of the covered points to the detected baseline, in reference line heights
-Lines detected where no annotated line is are not scored: most pages have lines nobody annotated.
+Layout (LAYOUT_PARSER/ units) is not scored: the benchmarks have no reference layouts (their PAGE XML is right only
+for the annotated lines, regions and unannotated lines are missing), so any score would be unfair. See docs/benchmark.md.
 """
 import argparse
 import csv
@@ -46,13 +39,11 @@ import subprocess
 import sys
 import unicodedata
 
-import numpy as np
 import Levenshtein
 
 from records import held_pages, line_key, read_page
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-POINTS = 20
 
 
 def clean(text):
@@ -142,80 +133,6 @@ def score_text(records, lists, out):
     return rows
 
 
-def baselines(path):
-    from pero_ocr.core.layout import PageLayout
-    layout = PageLayout(file=path)
-    return {line.id: (np.asarray(line.baseline, dtype=float), max(1.0, float(sum(line.heights))))
-            for line in layout.lines_iterator() if line.baseline is not None and len(line.baseline) > 1}
-
-
-def sample_polyline(points, n=POINTS):
-    seg = np.linalg.norm(np.diff(points, axis=0), axis=1)
-    cum = np.concatenate([[0], np.cumsum(seg)])
-    t = np.linspace(0, cum[-1], n)
-    return np.stack([np.interp(t, cum, points[:, 0]), np.interp(t, cum, points[:, 1])], axis=1)
-
-
-def coverage(points, height, detected):
-    """(share of points covered, mean distance of covered points / height) for the best detected line."""
-    best = (0.0, None)
-    for base in detected:
-        a, b = base[:-1], base[1:]
-        d = b - a
-        length2 = np.maximum((d ** 2).sum(1), 1e-9)
-        t = ((points[:, None, :] - a[None]) * d[None]).sum(2) / length2[None]  # points x segments
-        tc = np.clip(t, 0, 1)
-        dist = np.linalg.norm(points[:, None, :] - (a[None] + tc[..., None] * d[None]), axis=2)
-        nearest = dist.argmin(1)
-        inside = (t[np.arange(len(points)), nearest] >= -1e-6) & (t[np.arange(len(points)), nearest] <= 1 + 1e-6)
-        covered = inside & (dist.min(1) < height / 2)
-        share = covered.mean()
-        if share > best[0]:
-            best = (share, float(dist.min(1)[covered].mean() / height))
-    return best
-
-
-def score_layout(records, lists, dataset):
-    folder = os.path.join(records, 'LAYOUT_PARSER')
-    if not os.path.isdir(folder):
-        return []
-    by_page = {}
-    for refs in lists.values():
-        for page, line_id, _ in refs:
-            by_page.setdefault(page, set()).add(line_id)
-    reference = {p: baselines(os.path.join(dataset, 'page_xml', p + '.xml')) for p in by_page}
-    rows = []
-    pages_of = list_pages(lists)
-    for unit in sorted(os.listdir(folder)):
-        if not os.path.exists(os.path.join(folder, unit, 'engine.json')):
-            continue
-        xml = os.path.join(folder, unit, 'page_xml')
-        held = {f[:-4] for f in os.listdir(xml) if f.endswith('.xml') and not f.startswith('.')} if os.path.isdir(
-            xml) else set()
-        result = {}
-        for page, line_ids in by_page.items():
-            if page not in held:
-                continue
-            detected = [b for b, _ in baselines(os.path.join(xml, page + '.xml')).values()]
-            for line_id in line_ids:
-                if line_id in reference[page]:
-                    base, height = reference[page][line_id]
-                    result[(page, line_id)] = coverage(sample_polyline(base), height, detected)
-        for name, refs in lists.items():
-            if not pages_of[name] <= held:
-                rows.append(dict(unit=unit, list=name, lines=0, found=None, coverage=None, offset=''))
-                continue
-            scored = [result[(p, l)] for p, l, _ in refs if (p, l) in result]
-            if not scored:
-                continue
-            offsets = [o for c, o in scored if o is not None]
-            rows.append(dict(unit=unit, list=name, lines=len(scored),
-                             found=round(100 * float(np.mean([c >= 0.5 for c, _ in scored])), 2),
-                             coverage=round(100 * float(np.mean([c for c, _ in scored])), 2),
-                             offset=round(float(np.mean(offsets)), 4) if offsets else ''))
-    return rows
-
-
 def write_tsv(path, rows):
     if not rows:
         return
@@ -238,7 +155,7 @@ def table(rows, row_key, value, lists):
     return out
 
 
-def write_report(path, commit, dataset_name, env, text_rows, layout_rows, lists):
+def write_report(path, commit, dataset_name, env, text_rows, lists):
     lines = [f'# Benchmark {commit}: {dataset_name}', '',
              f"Python {env['python']}, torch {env['packages'].get('torch')}, GPU {env['gpu']}. "
              f"{len(lists)} test lists, {sum(len(v) for v in lists.values())} lines.", '',
@@ -255,11 +172,6 @@ def write_report(path, commit, dataset_name, env, text_rows, layout_rows, lists)
     if missing:
         lines += ['', '## Lines of the test lists the engine did not output (counted as empty)', '']
         lines += table([dict(r, unit=f"{r['kind']}/{r['unit']}") for r in missing], 'unit', 'missing_lines', lists)
-    if layout_rows:
-        lines += ['', '## Layout: annotated lines found [%]', '']
-        lines += table([dict(r, layout=r['unit']) for r in layout_rows], 'layout', 'found', lists)
-        lines += ['', '## Layout: mean coverage of annotated baselines [%]', '']
-        lines += table([dict(r, layout=r['unit']) for r in layout_rows], 'layout', 'coverage', lists)
     with open(path, 'w') as f:
         f.write('\n'.join(lines) + '\n')
 
@@ -301,10 +213,8 @@ def main():
         out = os.path.join(records, 'score')
         os.makedirs(out, exist_ok=True)
         text_rows = score_text(records, lists, out)
-        layout_rows = score_layout(records, lists, dataset)
         write_tsv(os.path.join(out, 'cer.tsv'), text_rows)
-        write_tsv(os.path.join(out, 'layout.tsv'), layout_rows)
-        write_report(os.path.join(out, 'report.md'), label, name, env, text_rows, layout_rows, lists)
+        write_report(os.path.join(out, 'report.md'), label, name, env, text_rows, lists)
         print(os.path.join(out, 'report.md'))
 
 

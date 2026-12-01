@@ -1,19 +1,19 @@
 Benchmark
 =========
 
-Three separate steps. A benchmark is a folder of pages with its test lists; a registry names the engines to run on
-one benchmark.
+Three separate steps. A benchmark is a folder of pages, optionally with test lists and page lists; a registry names
+the engines to run on one benchmark.
 
 1. **Inference** (`infer.py --registry <registry>`) runs the registry's engines on its benchmark's pages with the code of
    the current commit and records what they produce in `$PERO_INFERENCE/<commit>/<benchmark>/`. It is not a test. A run fills in only the units that
    are missing, so engines can be added to any commit's records later (check out the commit, run `infer.py`).
-2. **Benchmark** (`score.py`) scores one commit's records against the test lists: CER per engine and test list, and
-   how well the layout engines find the annotated lines. Output: `<commit>/<benchmark>/score/`. For people who only care
+2. **Benchmark** (`score.py`) scores one commit's records against the test lists: CER per engine and test list (the
+   layout is not scored: no reference layouts, `docs/benchmark.md`). Output: `<commit>/<benchmark>/score/`. For people who only care
    about the models.
 3. **Consistency** (`consistency.py --base <commit>`) compares the records of two commits, unit by unit, page by page
    and line by line, and fails when they differ by more than fixed tolerances: the pero-ocr test of the GPU tier. It
-   reads only the records (never `score/`), and of the benchmark its page lists and test lists, to say on which data a
-   unit differs and to measure the annotated lines separately. Output: `<commit>/<benchmark>/consistency/<base>/`.
+   reads only the records (never `score/`), and of the benchmark its page lists and test lists when it has them, to say
+   on which data a unit differs and to measure the annotated lines separately. Output: `<commit>/<benchmark>/consistency/<base>/`.
 
 Inputs, given as environment variables or options:
 
@@ -36,13 +36,19 @@ A benchmark
 <benchmark>/
   images/<page>.<ext>    the page images
   page_xml/<page>.xml    the input layout: the croppers crop its lines
-  test_lists/            the references for score.py (not read by infer.py): <name>.test_list, one row per text line
-  page_lists/            the pages of a test list, <name>.page_list, one row per page: a registry restricts a run
-                         evaluated on a test list to the page list of the same name
+  test_lists/            optional: the references for score.py (not read by infer.py): <name>.test_list, one row per
+                         text line
+  page_lists/            optional: the pages of a test list, <name>.page_list, one row per page: a registry restricts
+                         a run evaluated on a test list to the page list of the same name
   metadata.tsv           optional: where each page comes from (read by neither script)
 ```
 
 A page is named by its file name. A test list has one line per row, `<page>-<line_id>.jpg <reference text>`.
+
+Only the pages are required. `infer.py` reads a page list only where the registry names one, and runs on every page
+otherwise. `score.py` scores only on test lists: a benchmark without them has nothing to score. `consistency.py` uses
+both only to add detail (the differences per page list, the text change and CER on the annotated lines); without them
+it compares every page all the same and judges the unit by its total over all pages.
 
 A registry names its benchmark and the engines of each pero-ocr stage and what each one runs on. Registries record
 which engines are benchmarked for a purpose (the official benchmark of every commit, a light variant, an experiment)
@@ -192,8 +198,9 @@ The records of a commit (a free run's folder has the same structure, plus `<benc
     DECODER/<lm>@<ocr>@<cropper>/     lines/, page_xml/, alto/ and/or page_xml.1in<N>/, alto.1in<N>/
     logs/                             <unit>.log: every attempt of a unit appended, between a start and an end line
                                       (a start line without an end line: that attempt was killed or stopped)
-    score/                            cer.tsv, layout.tsv, report.md
+    score/                            cer.tsv, report.md
       lines/<OCR|DECODER>/<unit>/     <test list>.txt: the unit's output on the lines of the test list
+    consistency/<base>/               consistency.py: these records against those of <base> (below)
 ```
 
 Every unit has `engine.json`, the engine it ran: `unit` (its id), `engine` (the engine's name), `files` (the md5 of
@@ -268,16 +275,21 @@ units hold:
 
 | stage | measures (new against base) |
 |---|---|
-| layout | lines matched by polygon overlap (IoU >= 0.5): lines without a match on either side, regions added or lost, pages whose ParseNet input size changed |
-| cropper | lines cropped, crops that differ and their largest pixel difference |
-| OCR, decoder | text change (the edit distance between the texts of both, over the base's characters), lines missing or new, the largest confidence difference, for OCR the largest difference of a log-probability both store in the logits (of the lines with the same text); on the annotated lines (the test lists) separately: their text change and the CER of both against the references |
-| all | seconds and peak GPU memory, new / base: reported, never judged |
+| layout | a PAGE XML comparator, the same for regions and lines: assigned one to one by the IoU of their polygons (the assignment with the largest total IoU); the area the assigned pairs share as a share of the area of the base's polygons (base covered) and of the new ones (new covered), 1 when the polygons a user sees are the same: reported; precision, recall and F1 of the lines (regions) that did not move: a pair with IoU >= 0.5 whose baseline drift, Hausdorff distance and height change (regions: outline Hausdorff) relative to the height of its text are within limits: F1 judged; FN: base lines without a TP (moved or without a valid pair), FP: only new lines without a valid pair (a moved line is not an FP); the largest value of each criterion reported; the lines now in another region; not the reading order (not evaluated by the benchmark yet, `docs/benchmark.md`) |
+| cropper | the crops lost (cut by base only) and added (by new only), matched by page and line, as a share of the base's lines (judged; a page of at least 20 base lines past 0.05, two crops, is HEAVY); of the crops both cut (pairs), as shares of the pairs: those that differ in any byte, those that drifted (over 1 % of their pixels off by more than 2 grey levels: can influence OCR, judged) and those that changed visibly (by more than 16 levels: a person can tell, a page of at least 10 pairs past a third is HEAVY); a pair of another size is compared where both have pixels (top-left corners aligned), the pixels of one only count as changed; per page the largest share of such pixels in a pair |
+| OCR, decoder | text change (the edit distance between the texts of both, over the base's characters), the share of the base's lines whose text changed at all (reported: whether the change is in a few lines or spread over many), the lines lost (output by base only) and added (by new only) as a share of the base's lines (judged), of the lines with the same text the share whose confidence changed by more than 0.01 and the largest change (reported), for OCR the share of logit frames (steps) of the lines with the same text whose probabilities changed by more than 0.1 (total variation: robust to the noise of tiny probabilities, which log-probabilities blow up; judged) and the largest change; on the lines with logits, the text change counted only where both sides had a character confidence of at least 0, 0.5, 0.8 and 0.9 (pero-ocr's, the one behind the line confidence: reported, telling a change of uncertain places, a crop tipping a close call, from one where both were sure; a page with 0.01 of its characters at 0.9 changed is HEAVY, if it has at least 250 of them); a page with 0.05 of its text changed or 0.05 of its lines lost or added is HEAVY, the text if the lines both output hold at least 500 base characters, the lines if it has at least 20 base lines (where it takes two); on the annotated lines (the test lists) separately: their text change and the CER of both against the references |
+| all | every numeric column of `infer.py`'s `pages.tsv` (seconds, peak GPU memory, lines, characters, ...; not the layout's input sizes) as \|new - base\| per page, added up per page list; seconds and peak GPU memory also new / base per unit: reported, never judged |
 
 Each measure is computed per unit, per unit and page list (the annotated ones per test list) and per unit and page,
-and judged against `TOLERANCES` in the script (warn and fail limits: e.g. a text change over 0.1 % warns, over 1 %
-fails; the script says what they were set from). Only a whole unit can fail; a page list or a page at most warns and
-shows where the unit differs (on a small list a single line would be several per cent). A unit is PASS, WARN or FAIL
-by its worst row, with the measures over their limits as its `why`; `--expected <unit, stage or glob>` turns a deliberate change's FAIL into EXPECTED. Units
+and judged against `TOLERANCES` in the script (warn and fail limits: e.g. a text change over 0.001 of the base characters warns, over 0.01
+fails; the script says what they were set from). Only the total over all pages can fail; a page list or a page at most warns and shows
+where the unit differs (on a small list a single line would be several per cent). A page past
+`HEAVY_PAGE_LIMITS` (e.g. a third of its lines moved; the total can dilute it) gets the verdict `HEAVY` in the unit's
+`pages.tsv` (`grep HEAVY`), which does not change the unit's verdict; each limit applies only to a page big enough in
+what its measure counts (layout lines: 10 base lines; cropper: 20 base lines for the crops lost or added, 10 pairs for
+the visible change; OCR, decoder: 500 characters of the lines both output for the text, 20 base lines for the lines
+lost or added, 250 characters at confidence 0.9 for their change), where it cannot be reached by noise in a line or two (`HEAVY_PAGE_LIMITS`).
+A unit is PASS, WARN or FAIL by its worst row, with the measures over their limits as its `why`; `--expected <unit, stage or glob>` turns a deliberate change's FAIL into EXPECTED. Units
 held by one side only, a changed engine and different environments are reported, not judged. **Logits
 compatibility** is a strong warning at the top of the report and the summary: pero-ocr's logits files are pickles that
 name numpy's and scipy's modules, and logits written under numpy 2 (or scipy >= 1.8) cannot be loaded under numpy 1
@@ -287,7 +299,22 @@ versions, every reader of their logits (another worker, a service) has to move f
 converted before the aliases are removed. The script exits with 1
 when a unit fails.
 
-It writes `<new>/<benchmark>/consistency/<base>/`: `summary.md` (for the pull request: verdicts and the largest
-differences per stage, no unit names), `report.md` (every unit, worst first, and for a unit that differs its page lists
-and pages), `units.tsv`, `unit_lists.tsv`, `pages.tsv`, `lines/<STAGE>/<unit>.tsv` (the lines that differ, both texts
-and confidences) and `run.json` (both records, the environments, the tolerances).
+It writes `<new>/<benchmark>/consistency/<base>/`, laid out like the records (written again completely on every run):
+
+```
+consistency/<base>/
+  summary.md            for the pull request: verdicts and the largest differences per stage, no unit names
+  report.md             every unit, worst first, with why it warns or fails, linking to its folder
+  units.tsv             one row per unit: verdict, why, its measures
+  run.json              both commits, the environment differences, logits compatibility, tolerances, --expected
+  <STAGE>/<unit>/       every unit at its path in the records
+    report.md           its verdict and measures, its page lists, the pages with warnings (WARN, HEAVY)
+    pages.tsv           its measures per page: the comparator's counts and the infer.py differences
+    page_lists.tsv      the same added up over all pages (row `all`, which the unit is judged by) and per page list
+    pages_that_differ/  what differs on every WARN and HEAVY page (the comparison goes down to pages, no further);
+                        they show the pages' content, so they stay with the private records (linked from report.md)
+      <page>.png        layout: base and new side by side (what did not pass drawn thick); cropper: its drifted
+                        crops (base, new, where they differ)
+      <page>.base.txt   OCR, decoder (a page whose text differs): the page's text of base and of new, to compare
+      <page>.new.txt    with a diff tool (meld): every line as line_id<TAB>text, the same lines in the same order
+```
