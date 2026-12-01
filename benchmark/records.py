@@ -1,5 +1,5 @@
-"""The per-page files of the OCR and DECODER units of the benchmark records (infer.py writes them, score.py and the
-tools read them).
+"""The per-page files of the OCR and DECODER units of the benchmark records (infer.py writes them, score/ and
+consistency/ read them).
 
 A unit holds a page when it holds its lines file:
 

@@ -109,14 +109,14 @@ import sys
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(1, os.path.dirname(HERE))  # benchmark/: records.py, score.py
+sys.path.insert(1, os.path.dirname(HERE))  # benchmark/: records.py, references.py
 
 import cropper  # noqa: E402
 import layout  # noqa: E402
 import ocr  # noqa: E402
 from common import (ALL, EXPECTED, FAIL, HEAVY, PASS, RANK, WARN, add, fmt, heavy, judge, read_json,  # noqa: E402
                     rounded, write_tsv)
-from score import load_lists  # noqa: E402
+from references import load_lists  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 STAGES = ('LAYOUT_PARSER', 'LINE_CROPPER', 'OCR', 'DECODER')

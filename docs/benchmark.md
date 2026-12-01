@@ -1,6 +1,6 @@
 # The benchmark: rules
 
-For whoever works with the benchmark (`benchmark/infer.py`, `benchmark/score.py`) or changes anything in pero-ocr
+For whoever works with the benchmark (`benchmark/infer.py`, `benchmark/score/score.py`) or changes anything in pero-ocr
 that can influence what it records: an engine, the page parser, the line cropper, the decoders, the way models are
 loaded. How the benchmark is run and what it records is in `benchmark/README.md`.
 

@@ -7,9 +7,11 @@ the engines to run on one benchmark.
 1. **Inference** (`infer.py --registry <registry>`) runs the registry's engines on its benchmark's pages with the code of
    the current commit and records what they produce in `$PERO_INFERENCE/<commit>/<benchmark>/`. It is not a test. A run fills in only the units that
    are missing, so engines can be added to any commit's records later (check out the commit, run `infer.py`).
-2. **Benchmark** (`score.py`) scores one commit's records against the test lists: CER per engine and test list (the
+2. **Benchmark** (`score/score.py`) scores one commit's records against the test lists: CER per engine and test list (the
    layout is not scored: no reference layouts, `docs/benchmark.md`). Output: `<commit>/<benchmark>/score/`. For people who only care
-   about the models.
+   about the models. The script finds the records and writes the report; what a stage scores is in its own module next
+   to it (`ocr.py` for OCR and decoder, the only stage scored so far), which shares only the general parts in
+   `common.py`. Reading the test lists is in `references.py`, which consistency uses too.
 3. **Consistency** (`consistency/consistency.py --base <commit>`) compares the records of two commits, unit by unit, page by page
    and line by line, and fails when they differ by more than fixed tolerances: the pero-ocr test of the GPU tier. It
    reads only the records (never `score/`), and of the benchmark its page lists and test lists when it has them, to say
@@ -117,7 +119,7 @@ In the basis environment (`requirements/lock.txt`); GPU:
 
     python benchmark/infer.py --registry R.yaml --jobs 6   # everything of the registry not in the records yet
     python benchmark/infer.py --registry R.yaml --list     # the units and which are done
-    python benchmark/score.py                              # score the records of the commit, every benchmark
+    python benchmark/score/score.py                        # score the records of the commit, every benchmark
     python benchmark/consistency/consistency.py --base <commit>   # compare the records of the commit with <commit>'s
 
 Adding an engine (or pages of a run) is adding it to a registry and running the same command; only what is missing
@@ -145,7 +147,7 @@ Official and free runs:
 - **Free** (`--out <folder>`): the same run into any folder, not bound to the commit: another Python environment,
   uncommitted code, one's own engines or data, a trial on a few pages (`--pages N`). `<folder>/<benchmark>/run.json`
   records the commit, the uncommitted changes and the command of every run into it. Score it with
-  `python benchmark/score.py --out <folder>`.
+  `python benchmark/score/score.py --out <folder>`.
 
 Within the records of one benchmark, official or free, results are added only under the same conditions; each guard
 can be forced by its flag, and every forced addition is noted in `<benchmark>/forced.json` (what differed, when,

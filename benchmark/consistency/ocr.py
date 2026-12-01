@@ -9,7 +9,7 @@ import Levenshtein
 
 from common import ALL, HEAVY, PANEL_HEIGHT, add, caption, fmt, page_image, ratio
 from records import held_pages, read_page
-from score import clean
+from references import clean
 
 STAGES = ('OCR', 'DECODER')
 

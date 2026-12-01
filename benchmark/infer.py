@@ -23,8 +23,8 @@ appended between a start and an end line) and, from score.py, score/. Nothing is
 stored at the level of the commit, so different benchmarks of one commit can be made by different people on different
 machines and put together by copying their folders.
 
-Inference is not a test: it only records what the code at this commit produces. benchmark/score.py turns the records
-into the benchmark, and test/inference/ compares the records of two commits.
+Inference is not a test: it only records what the code at this commit produces. benchmark/score/score.py turns the
+records into the benchmark, and benchmark/consistency/consistency.py compares the records of two commits.
 
 Inputs (environment variables or options):
     --registry         the registries to run, one per benchmark
