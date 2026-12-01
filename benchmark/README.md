@@ -7,6 +7,11 @@ the engines to run on one benchmark.
 1. **Inference** (`infer.py --registry <registry>`) runs the registry's engines on its benchmark's pages with the code of
    the current commit and records what they produce in `$PERO_INFERENCE/<commit>/<benchmark>/`. It is not a test. A run fills in only the units that
    are missing, so engines can be added to any commit's records later (check out the commit, run `infer.py`).
+   The script (`infer/infer.py`) plans, runs and records the units; how a stage runs and what it records is in its
+   own module next to it (`layout.py`, `cropper.py`, `ocr.py`, `decoder.py`). The OCR and decoder units write their
+   outputs alike (`outputs.py`: the exports, full or sparse), the registry format is `registry.py`, and `common.py`
+   holds only what all use alike (every page on its own, the unit's folder). The records' file format is
+   `records.py`, shared with score and consistency.
 2. **Benchmark** (`score/score.py`) scores one commit's records against the test lists: CER per engine and test list (the
    layout is not scored: no reference layouts, `docs/benchmark.md`). Output: `<commit>/<benchmark>/score/`. For people who only care
    about the models. The script finds the records and writes the report; what a stage scores is in its own module next
@@ -117,8 +122,8 @@ Running it
 
 In the basis environment (`requirements/lock.txt`); GPU:
 
-    python benchmark/infer.py --registry R.yaml --jobs 6   # everything of the registry not in the records yet
-    python benchmark/infer.py --registry R.yaml --list     # the units and which are done
+    python benchmark/infer/infer.py --registry R.yaml --jobs 6   # everything of the registry not in the records yet
+    python benchmark/infer/infer.py --registry R.yaml --list     # the units and which are done
     python benchmark/score/score.py                        # score the records of the commit, every benchmark
     python benchmark/consistency/consistency.py --base <commit>   # compare the records of the commit with <commit>'s
 

@@ -13,7 +13,7 @@ Every change keeps `pytest` green. A test that fails because of a deliberate cha
 
 ## The GPU tier: before a pull request is merged
 
-The test suite above runs on CPU only and is for everybody: it needs no GPU, models or data, and has no GPU tests. Everything on the GPU is checked by the GPU tier, which runs the benchmark (`benchmark/infer.py`; rules in `docs/benchmark.md`) with real models on real pages, which are not public, and compares its records with those of the target branch (`benchmark/consistency/consistency.py`, which fails on differences over its tolerances). Which benchmarks, registries and models it runs, and how, is described in the maintainers' private repository `pero-ocr-private` (its `AGENTS.md`). Contributors without access to it leave this tier to a maintainer.
+The test suite above runs on CPU only and is for everybody: it needs no GPU, models or data, and has no GPU tests. Everything on the GPU is checked by the GPU tier, which runs the benchmark (`benchmark/infer/infer.py`; rules in `docs/benchmark.md`) with real models on real pages, which are not public, and compares its records with those of the target branch (`benchmark/consistency/consistency.py`, which fails on differences over its tolerances). Which benchmarks, registries and models it runs, and how, is described in the maintainers' private repository `pero-ocr-private` (its `AGENTS.md`). Contributors without access to it leave this tier to a maintainer.
 
 - **A pull request into `develop`** is merged only after the **develop tier** was run on its last commit: the develop benchmark with its base registry, plus the extensions for what the change can influence.
 - **A pull request into `master`** (a release) is merged only after the **official tier** was run on its last commit.
@@ -70,7 +70,7 @@ When a test needs a code path a tiny model cannot reach, upgrade the model in pl
 
 ## Benchmark: every page on its own
 
-`benchmark/infer.py` processes every page as if the engine processed it alone, right after loading: a page's records
+`benchmark/infer/infer.py` processes every page as if the engine processed it alone, right after loading: a page's records
 never depend on the pages before it. Any state a change keeps from one page to the next (in pero-ocr or in the
 benchmark) is wiped out before each page in `start_page()`, never by reloading the models; check it by processing the
 same pages after other predecessors. The full rules for the benchmark: `docs/benchmark.md`.
