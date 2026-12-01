@@ -1,22 +1,22 @@
 """OCR: the OCR engine on the stored line crops of its cropper; a unit holds lines/<page>.tsv of every page it ran on
-(records.py) and its exports (outputs.py). A run that differs from another only in a higher
+(records.py) and its exports (text_outputs.py). A run that differs from another only in a higher
 FILTER_CONFIDENT_LINES_THRESHOLD is not run but derived from that one (run_derived)."""
 import logging
 import os
 import sys
 
 import cropper
-import outputs
 import records
+import text_outputs
 from common import chunks, config_text, measured, need_pages, read_pages, start_page
-from outputs import check_outputs, make_output_folders, page_rows, unit_kinds, write_outputs
+from text_outputs import check_outputs, make_output_folders, page_rows, unit_kinds, write_outputs
 
 logger = logging.getLogger('infer')
 
 STAGE = 'OCR'
 COLUMNS = ('page', 'seconds', 'gpu_peak_mb', 'lines', 'width_px', 'chars')  # pages.tsv: input: lines, crop width;
 #                                                                             output: chars
-OUTPUTS = outputs.OUTPUT_KINDS
+OUTPUTS = text_outputs.OUTPUT_KINDS
 held = records.held_pages  # the pages whose lines file is there
 
 
@@ -43,7 +43,7 @@ def run_ocr(unit, registry, dataset, out):
     env = cropper.crops_env(out, unit.name.split('@', 1)[1])
     # the pages whose full PAGE XML and logits its readers (decoders, derived runs) need, unless it outputs them anyway
     kept = frozenset()
-    if not (outputs.FULL and {'page_xml', 'logits'} <= kinds):
+    if not (text_outputs.FULL and {'page_xml', 'logits'} <= kinds):
         kept = registry.kept_pages(unit.name) if unit.name in registry.kept_output() else frozenset()
         kept = kept.union(*(registry.pages(f'OCR/{r}') for r in registry.ocr_runs()
                             if r != unit.name and registry.base(r) == unit.name))  # derived runs
@@ -65,7 +65,7 @@ def run_ocr(unit, registry, dataset, out):
                            chars=sum(len(line.transcription or '') for line in read))
             rows = page_rows(layout)
             if name in kept:  # what write_outputs does not write in full
-                full = kinds if outputs.FULL else set()
+                full = kinds if text_outputs.FULL else set()
                 if 'page_xml' not in full:
                     layout.to_pagexml(os.path.join(unit.partial, 'page_xml', name + '.xml'))
                 if 'logits' not in full:
@@ -92,7 +92,7 @@ def run_derived(unit, registry, dataset, out):
     from pero_ocr.core.layout import PageLayout
     ocr_folder = ocr_output(base, page_dicts, registry, dataset, out)  # the base's PAGE XML and logits of these pages
     unit.start(page_dicts, replace=True)
-    make_output_folders(unit.partial, outputs.KINDS)
+    make_output_folders(unit.partial, text_outputs.KINDS)
     for page in page_dicts:
         name = page['name']
         rows = [(line_id, text, conf) for line_id, text, conf in records.read_page(base_folder, name)
@@ -102,7 +102,7 @@ def run_derived(unit, registry, dataset, out):
         for region in layout.regions:
             region.lines = [line for line in region.lines if line.id in keep]
         layout.load_logits(os.path.join(ocr_folder, 'logits', name + '.logits'))
-        write_outputs(unit.partial, name, layout, outputs.KINDS)
+        write_outputs(unit.partial, name, layout, text_outputs.KINDS)
         records.write_page(unit.partial, name, rows)
     engine = registry.ocr_engine(unit.name)
     unit.finish(dict(engine=engine.name, files=engine.files(), config=config_text(engine.config())))  # no pages.tsv

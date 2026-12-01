@@ -25,8 +25,8 @@ machines and put together by copying their folders.
 
 This script plans the units, runs them (in this process or one process per unit) and writes the records of the run;
 what a stage runs and records is in its own module next to it: layout.py (LAYOUT_PARSER), cropper.py (LINE_CROPPER),
-ocr.py (OCR), decoder.py (DECODER). outputs.py writes the exports of the OCR and decoder units, registry.py reads the
-registry, common.py holds only what all use alike (every page on its own, the benchmark's pages, a unit's folder).
+ocr.py (OCR), decoder.py (DECODER). text_outputs.py writes the exports of the OCR and decoder units, registry.py reads
+the registry, common.py holds only what all use alike (every page on its own, the benchmark's pages, a unit's folder).
 
 Inference is not a test: it only records what the code at this commit produces. benchmark/score/score.py turns the
 records into the benchmark, and benchmark/consistency/consistency.py compares the records of two commits.
@@ -146,7 +146,7 @@ import cropper  # noqa: E402
 import decoder  # noqa: E402
 import layout  # noqa: E402
 import ocr  # noqa: E402
-import outputs  # noqa: E402
+import text_outputs  # noqa: E402
 from common import (STAGES, Dataset, Unit, read_page_stats, read_unit, recorded_pages, utc_now,  # noqa: E402
                     write_unit)
 from registry import Registry, registry_benchmark  # noqa: E402
@@ -643,9 +643,9 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
            (['--force-environment'] if args.force_environment else []) + \
            (['--force-commit'] if args.force_commit else []) + \
            (['--force-model'] if args.force_model else []) + ['--chunk-pages', str(args.chunk_pages)] + \
-           (['--sparse-output', str(outputs.SPARSE)] if outputs.SPARSE else []) + \
-           (['--full-output'] if outputs.FULL and outputs.SPARSE else []) + \
-           ([f"--{k.replace('_', '-')}" for k in sorted(outputs.KINDS)] if outputs.KINDS != set(outputs.OUTPUT_KINDS)
+           (['--sparse-output', str(text_outputs.SPARSE)] if text_outputs.SPARSE else []) + \
+           (['--full-output'] if text_outputs.FULL and text_outputs.SPARSE else []) + \
+           ([f"--{k.replace('_', '-')}" for k in sorted(text_outputs.KINDS)] if text_outputs.KINDS != set(text_outputs.OUTPUT_KINDS)
             else []) + \
            (['--keep-torchscript-fuser'] if args.keep_torchscript_fuser else [])
 
@@ -818,10 +818,10 @@ def main():
     common.CHUNK_PAGES = args.chunk_pages
     common.KEEP_TORCHSCRIPT_FUSER = args.keep_torchscript_fuser
     common.FORCE_ENGINE = args.force_model
-    outputs.SPARSE = args.sparse_output
-    outputs.FULL = args.full_output or not outputs.SPARSE
-    outputs.KINDS = {k for k, on in (('page_xml', args.page_xml), ('logits', args.logits), (outputs.ALTO, args.alto))
-                     if on} or set(outputs.OUTPUT_KINDS)
+    text_outputs.SPARSE = args.sparse_output
+    text_outputs.FULL = args.full_output or not text_outputs.SPARSE
+    text_outputs.KINDS = {k for k, on in (('page_xml', args.page_xml), ('logits', args.logits), (text_outputs.ALTO, args.alto))
+                     if on} or set(text_outputs.OUTPUT_KINDS)
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')
     if not args.registry:
         sys.exit('--registry is required: the registries to run')
@@ -863,10 +863,10 @@ def main():
         for _, _, out, _, _ in work:
             lock_records(out)
     prune_kinds = {kind for kind, on in (('page_xml', args.prune_page_xml), ('logits', args.prune_logits),
-                                         (outputs.ALTO, args.prune_alto)) if on}
+                                         (text_outputs.ALTO, args.prune_alto)) if on}
     if prune_kinds or args.prune_full_output or args.prune_sparse_output:
         for dataset, registry, out, _, all_units in work:
-            outputs.prune_outputs(registry, out, all_units, prune_kinds or set(outputs.OUTPUT_KINDS),
+            text_outputs.prune_outputs(registry, out, all_units, prune_kinds or set(text_outputs.OUTPUT_KINDS),
                           args.prune_full_output or not args.prune_sparse_output, args.prune_sparse_output)
         return
     if args.list:
@@ -913,7 +913,7 @@ def main():
         for u in units:
             if not u.done():
                 if u.stage == 'DECODER' or (u.stage == 'OCR' and registry.base(u.name) == u.name):
-                    outputs.check_outputs(u.final, u.id, outputs.unit_kinds(u))
+                    text_outputs.check_outputs(u.final, u.id, text_outputs.unit_kinds(u))
     failed = []
     for dataset, registry, out, units, all_units in work:
         todo = [u for u in units if not u.done()]

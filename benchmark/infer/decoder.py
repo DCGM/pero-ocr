@@ -1,21 +1,21 @@
 """DECODER: the decoder (a language model) on the stored output of an OCR run, PAGE XML and logits, as a production
 worker stores them for the LM stage; a unit holds lines/<page>.tsv of every page it ran on (records.py) and its exports
-(outputs.py), without logits: the logits it decodes are its OCR run's."""
+(text_outputs.py), without logits: the logits it decodes are its OCR run's."""
 import logging
 import os
 
 import ocr
-import outputs
 import records
+import text_outputs
 from common import chunks, config_text, measured, need_pages, start_page
-from outputs import check_outputs, make_output_folders, page_rows, unit_kinds, write_outputs
+from text_outputs import check_outputs, make_output_folders, page_rows, unit_kinds, write_outputs
 
 logger = logging.getLogger('infer')
 
 STAGE = 'DECODER'
 COLUMNS = ('page', 'seconds', 'gpu_peak_mb', 'lines', 'frames', 'chars')  # pages.tsv: input: lines decoded, their
 #                                                                             frames; output: chars
-OUTPUTS = tuple(k for k in outputs.OUTPUT_KINDS if k != 'logits')
+OUTPUTS = tuple(k for k in text_outputs.OUTPUT_KINDS if k != 'logits')
 held = records.held_pages  # the pages whose lines file is there
 
 

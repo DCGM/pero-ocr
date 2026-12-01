@@ -1,8 +1,10 @@
-"""How the OCR and decoder units write a page's outputs: lines/<page>.tsv (records.py) and the exports pero-ocr makes
-of the page (PAGE XML, logits, ALTO; of every line and/or of one line in N), which a run writes (--page-xml, --logits,
---alto, --full-output, --sparse-output), checking that a unit's outputs cover its pages, and pruning them. Both stages
-end with a page whose lines carry text and export it alike; what they write differs: each stage module's OUTPUTS (a
-decoder writes no logits: the logits it decodes are its OCR run's)."""
+"""The outputs of the text stages: how the OCR and decoder units write a page's outputs, lines/<page>.tsv (records.py)
+and the exports pero-ocr makes of the page (PAGE XML, logits, ALTO; of every line and/or of one line in N), which a run
+writes (--page-xml, --logits, --alto, --full-output, --sparse-output), checking that a unit's outputs cover its pages,
+and pruning them. Both stages end with a page whose lines carry text and export it alike; what they write differs:
+each stage module's OUTPUTS (a decoder writes no logits: the logits it decodes are its OCR run's). Not the layout's
+PAGE XML: it is the layout unit's whole record (the pages it holds, what consistency compares), always of every line and
+never pruned (layout.py)."""
 import hashlib
 import logging
 import os
