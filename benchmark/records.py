@@ -9,8 +9,9 @@ A unit holds a page when it holds its lines file:
                           a tab, newline or backslash in the text escaped by a backslash (csv, QUOTE_NONE,
                           escapechar '\\')
 
-The other outputs of a unit (page_xml/, logits/, alto/ or their sparse versions <kind>.1in<N>/) are pero-ocr's exports,
-written by infer.py; logits_of_lines cuts the lines of a sparse subset out of a page's logits.
+The other outputs of a unit are pero-ocr's exports, written by infer.py, each in a folder of its own: <kind>/ (page_xml,
+logits, alto) for every line, <kind>.1in<N>/ for one line in N (sparse); output_folder names it, kept_outputs lists the
+ones a unit keeps. logits_of_lines cuts the lines of a sparse subset out of a page's logits.
 
 Every file is written under a temporary name and renamed, so a page is either there completely or not at all; deleting
 a page's files makes the next run compute it again.
@@ -19,10 +20,29 @@ import csv
 import io
 import os
 import pickle
+import re
 
 LINES = 'lines'
 HEADER = ['line_id', 'confidence', 'text']
 DIALECT = dict(delimiter='\t', lineterminator='\n', quoting=csv.QUOTE_NONE, escapechar='\\')
+
+
+def output_folder(kind, n=None):
+    """Where a unit keeps an output: <kind>/ for every line, <kind>.1in<n>/ for one line in n."""
+    return kind if n is None else f'{kind}.1in{n}'
+
+
+def kept_outputs(folder):
+    """{folder name: (kind, n)} of every subfolder of a unit named as output_folder names an output (n None: every
+    line); also lines/, as kind 'lines'. Empty for a folder that is not there."""
+    if not os.path.isdir(folder):
+        return {}
+    kept = {}
+    for f in sorted(os.listdir(folder)):
+        m = re.fullmatch(r'([a-z_]+)(?:\.1in(\d+))?', f)
+        if m and os.path.isdir(os.path.join(folder, f)):
+            kept[f] = (m.group(1), None if m.group(2) is None else int(m.group(2)))
+    return kept
 
 
 def line_key(page, line_id):

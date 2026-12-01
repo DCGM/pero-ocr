@@ -8,7 +8,7 @@ import numpy as np
 import Levenshtein
 
 from common import ALL, HEAVY, PANEL_HEIGHT, add, caption, fmt, page_image, ratio
-from records import held_pages, read_page
+from records import held_pages, kept_outputs, read_page
 from references import clean
 
 STAGES = ('OCR', 'DECODER')
@@ -95,23 +95,13 @@ WORD_CONF = 0.5
 
 # The outputs: which versions a unit keeps, reading ALTO and PAGE XML
 
-def output_kinds(folder, name):
-    """The versions of an output (logits, alto, page_xml) a unit keeps: '<name>' (every line) and 'name.1in<N>'."""
-    pattern = re.escape(name) + r'(\.1in\d+)?'
-    return {f for f in os.listdir(folder) if re.fullmatch(pattern, f)} if os.path.isdir(folder) else set()
-
-
-def output_folder(name, *folders):
-    """The version of an output all the folders keep: the full one, else a sparse one, else None."""
-    common = set.intersection(*(output_kinds(f, name) for f in folders))
-    if name in common:
-        return name
+def kept_by_all(kind, *folders):
+    """The folder of the version of an output (logits, alto, page_xml) all the units keep: the full one, else a sparse
+    one, else None."""
+    common = set.intersection(*({f for f, (k, _) in kept_outputs(folder).items() if k == kind} for folder in folders))
+    if kind in common:
+        return kind
     return sorted(common)[0] if common else None
-
-
-def logits_folder(base, new):
-    """The logits both units keep: 'logits', else a sparse 'logits.1in<N>' both have, else None."""
-    return output_folder('logits', base, new)
 
 
 def _tag(el):
@@ -435,16 +425,16 @@ class Unit:
         self.base, self.new, self.dataset, self.refs = base, new, dataset, refs
         self.logits_dirs = None
         if uid.split('/')[0] == 'OCR':
-            self.kind = logits_folder(base, new)
+            self.kind = kept_by_all('logits', base, new)
         else:
             # DECODER/<lm>@<ocr>@<cropper> decodes the logits of OCR/<ocr>@<cropper> of the same records
             self.logits_dirs = tuple(os.path.join(os.path.dirname(os.path.dirname(f)), 'OCR', uid.split('@', 1)[1])
                                      for f in (base, new))
-            self.kind = logits_folder(*self.logits_dirs)
+            self.kind = kept_by_all('logits', *self.logits_dirs)
 
         def own(folder):
-            return {name: output_folder(name, folder) for name in ('alto', 'page_xml')}
-        self.outputs = dict(alto=output_folder('alto', base, new), base=own(base), new=own(new))
+            return {name: kept_by_all(name, folder) for name in ('alto', 'page_xml')}
+        self.outputs = dict(alto=kept_by_all('alto', base, new), base=own(base), new=own(new))
 
     def held(self):
         """(pages of base, pages of new)."""

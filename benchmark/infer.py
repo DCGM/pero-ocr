@@ -1249,11 +1249,6 @@ def ocr_parser(registry, run):
     return PageParser(config, config_path=engine.folder), config
 
 
-def output_folder(kind, n=None):
-    """Where a unit keeps an output: <kind>/ for every line, <kind>.1in<n>/ for one line in n."""
-    return kind if n is None else f'{kind}.1in{n}'
-
-
 def output_versions():
     """The versions a run writes: None for every line (--full-output), N for one line in N (--sparse-output N)."""
     return ([None] if FULL else []) + ([SPARSE] if SPARSE else [])
@@ -1267,21 +1262,21 @@ def check_outputs(folder, what, kinds):
     held = records.held_pages(folder)
     if not held:
         return
-    found = {int(m.group(1)) for m in (re.fullmatch(r'[a-z_]+\.1in(\d+)', f) for f in os.listdir(folder)) if m}
+    found = {n for _, n in records.kept_outputs(folder).values() if n is not None}
     if SPARSE and found - {SPARSE}:
         sys.exit(f'{what} keeps the sparse outputs of one line in {sorted(found)[0]}, this run of one line in {SPARSE}; '
                  f'run it with --sparse-output {sorted(found)[0]}, or into another folder')
     for n in output_versions():
         for kind in sorted(kinds):
-            sub = os.path.join(folder, output_folder(kind, n))
+            sub = os.path.join(folder, records.output_folder(kind, n))
             if n is not None:
                 lacking = held if not os.path.isdir(sub) else []
             else:
                 lacking = [p for p in held if not os.path.exists(os.path.join(sub, p + OUTPUT_EXT[kind]))]
             if lacking:
-                sys.exit(f'{what} holds {len(lacking)} pages without {output_folder(kind, n)}/ (recorded without it, '
-                         f'or pruned); run it with the outputs it has (--page-xml, --logits, --alto, --full-output, '
-                         f'--sparse-output), or into another folder')
+                sys.exit(f'{what} holds {len(lacking)} pages without {records.output_folder(kind, n)}/ (recorded '
+                         f'without it, or pruned); run it with the outputs it has (--page-xml, --logits, --alto, '
+                         f'--full-output, --sparse-output), or into another folder')
 
 
 def unit_kinds(unit):
@@ -1313,7 +1308,7 @@ def write_outputs(folder, name, layout, kinds):
         if FULL:
             layout.to_pagexml(os.path.join(folder, 'page_xml', name + '.xml'))
         if ids:
-            records.write_file(os.path.join(folder, output_folder('page_xml', SPARSE), name + '.xml'),
+            records.write_file(os.path.join(folder, records.output_folder('page_xml', SPARSE), name + '.xml'),
                                only_lines(layout.to_pagexml_string(), ids, 'TextLine', 'TextRegion',
                                           lambda e: e.get('id')))
     if 'logits' in kinds:
@@ -1321,7 +1316,7 @@ def write_outputs(folder, name, layout, kinds):
         if FULL:
             records.write_file(os.path.join(folder, 'logits', name + '.logits'), data)
         if ids:
-            records.write_file(os.path.join(folder, output_folder('logits', SPARSE), name + '.logits'),
+            records.write_file(os.path.join(folder, records.output_folder('logits', SPARSE), name + '.logits'),
                                records.logits_of_lines(data, order))
     if ALTO not in kinds:
         return
@@ -1344,14 +1339,14 @@ def write_outputs(folder, name, layout, kinds):
         layout.regions = regions
         for region, kept in lines:
             region.lines = kept
-    records.write_file(os.path.join(folder, output_folder(ALTO, SPARSE), name + '.xml'),
+    records.write_file(os.path.join(folder, records.output_folder(ALTO, SPARSE), name + '.xml'),
                        only_lines(alto, ids, 'TextLine', 'TextBlock', lambda e: (e.get('ID') or '')[len('line_'):]))
 
 
 def make_output_folders(folder, kinds):
     for n in output_versions():
         for kind in kinds:
-            os.makedirs(os.path.join(folder, output_folder(kind, n)), exist_ok=True)
+            os.makedirs(os.path.join(folder, records.output_folder(kind, n)), exist_ok=True)
 
 
 def run_ocr(unit, registry, dataset, out):
@@ -1551,11 +1546,10 @@ def prune_outputs(registry, out, units, kinds, full, sparse):
         folder = os.path.join(out, uid)
         if stage not in ('OCR', 'DECODER') or not os.path.isdir(folder):
             continue
-        for sub in sorted(os.listdir(folder)):
-            m = re.fullmatch(r'([a-z_]+)(\.1in\d+)?', sub)
-            if not m or m.group(1) not in kinds or not os.path.isdir(os.path.join(folder, sub)):
+        for sub, (kind, n) in records.kept_outputs(folder).items():
+            if kind not in kinds:
                 continue
-            if m.group(2) is None:
+            if n is None:
                 if not full:
                     continue
                 if stage == 'OCR' and sub != ALTO:
