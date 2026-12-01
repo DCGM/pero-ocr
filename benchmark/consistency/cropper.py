@@ -14,23 +14,23 @@ CROPS = 'crops.png.lmdb'
 TOLERANCES = {
     'LINE_CROPPER': {
         'lost_added_crops_ratio': (None, 0),   # crops cut by one side only / base lines
-        'crops_drifted_ratio': (0.05, None),   # pairs of crops that drifted (see CROP_DRIFT_LEVELS) / pairs
+        'crops_changed_ratio': (0.05, None),   # pairs of crops that changed (see CROP_CHANGE_LEVELS) / pairs
     },
 }
 LOWER_IS_WORSE = set()
 
 # {measure: (limit, (size, least))} (see consistency.py, HEAVY_PAGE_LIMITS). 5 % of the page's lines cropped by one side
 # only, on a page of at least 20 base lines, where it takes two crops (each one already fails the unit: this tells on
-# which pages); a third of its pairs of crops changed visibly, on a page of at least 10 pairs
+# which pages); a third of its pairs of crops changed a lot (visibly), on a page of at least 10 pairs
 HEAVY_PAGE_LIMITS = {
     'LINE_CROPPER': {
         'lost_added_crops_ratio': (0.05, ('base_lines', 20)),
-        'crops_visible_ratio': (0.33, ('crop_pairs', 10)),
+        'crops_changed_large_ratio': (0.33, ('crop_pairs', 10)),
     },
 }
 
 # Added up over pages as the largest, not summed
-SUM_MAX = {'crop_drift_max', 'crop_visible_max'}
+SUM_MAX = {'crop_changed_max', 'crop_changed_large_max'}
 # infer.py's per page differences not written: the count of the lines cropped (lost_added_crops_ratio tells which)
 INFER_DROP = {'lines_diff'}
 
@@ -38,14 +38,14 @@ INFER_DROP = {'lines_diff'}
 # (none), and those that rank the pages shown, worst first, each (measure, lower is worse): a page is shown for a
 # measure when it differs at all (above 0)
 ENGINE_INTERNAL = {'LINE_CROPPER': set()}
-SHOW_BY = {'LINE_CROPPER': [('crops_drifted_ratio', False), ('lost_added_crops_ratio', False)]}
+SHOW_BY = {'LINE_CROPPER': [('crops_changed_ratio', False), ('lost_added_crops_ratio', False)]}
 
-# A crop drifted (can influence OCR) when more than CROP_PIXEL_SHARE of its pixels differ by more than
-# CROP_DRIFT_LEVELS grey levels, and changed visibly (a person can tell) when by more than CROP_VISIBLE_LEVELS (about 6 %
-# of the range). A change of libraries leaves pixels off by 1-2 levels of rounding, often many of a crop's pixels:
-# hence a crop drifts only beyond 2 levels.
-CROP_DRIFT_LEVELS = 2
-CROP_VISIBLE_LEVELS = 16
+# A crop changed (can influence OCR) when more than CROP_PIXEL_SHARE of its pixels differ by more than
+# CROP_CHANGE_LEVELS grey levels, and changed a lot (visibly: a person can tell) when by more than
+# CROP_CHANGE_LARGE_LEVELS (about 6 % of the range). A change of libraries leaves pixels off by 1-2 levels of rounding,
+# often many of a crop's pixels: hence a crop changes only beyond 2 levels.
+CROP_CHANGE_LEVELS = 2
+CROP_CHANGE_LARGE_LEVELS = 16
 CROP_PIXEL_SHARE = 0.01
 
 
@@ -54,19 +54,19 @@ def compare_crops_page(page, base_rows, new_rows, base_txn, new_txn):
     a = base_rows.get(page, {})
     # summed over pages for the ratios (leading _: not written)
     sums = dict(base_lines=int(a.get('lines') or 0), _crops_lost_added=0, crop_pairs=0, _crops_height_changed=0, _crops_width_changed=0, _crops_differing=0,
-                _crops_drifted=0, _crops_visible=0, crop_drift_max=0.0, crop_visible_max=0.0)
-    drawn = []  # the drifted pairs and the lost and added crops, for the page's image
+                _crops_changed=0, _crops_changed_large=0, crop_changed_max=0.0, crop_changed_large_max=0.0)
+    drawn = []  # the changed pairs and the lost and added crops, for the page's image
     if base_txn is None or new_txn is None:
         return sums, drawn
 
-    def count(key, kind, drift, visible):
-        if drift > CROP_PIXEL_SHARE:
-            drawn.append((key, kind, drift, visible))
+    def count(key, kind, changed, large):
+        if changed > CROP_PIXEL_SHARE:
+            drawn.append((key, kind, changed, large))
         sums['_crops_differing'] += 1
-        sums['_crops_drifted'] += drift > CROP_PIXEL_SHARE
-        sums['_crops_visible'] += visible > CROP_PIXEL_SHARE
-        sums['crop_drift_max'] = max(sums['crop_drift_max'], round(drift, 4))
-        sums['crop_visible_max'] = max(sums['crop_visible_max'], round(visible, 4))
+        sums['_crops_changed'] += changed > CROP_PIXEL_SHARE
+        sums['_crops_changed_large'] += large > CROP_PIXEL_SHARE
+        sums['crop_changed_max'] = max(sums['crop_changed_max'], round(changed, 4))
+        sums['crop_changed_large_max'] = max(sums['crop_changed_large_max'], round(large, 4))
 
     prefix = (page + '/').encode()
     keys_a = {k for k, _ in base_txn.cursor() if k.startswith(prefix)}
@@ -86,8 +86,8 @@ def compare_crops_page(page, base_rows, new_rows, base_txn, new_txn):
         sums['_crops_width_changed'] += ia.shape[1] != ib.shape[1]
         d = crop_diff(ia, ib)
         if d.any():
-            count(k, 'differs' if ia.shape == ib.shape else 'resized', float((d > CROP_DRIFT_LEVELS).mean()),
-                  float((d > CROP_VISIBLE_LEVELS).mean()))
+            count(k, 'differs' if ia.shape == ib.shape else 'resized', float((d > CROP_CHANGE_LEVELS).mean()),
+                  float((d > CROP_CHANGE_LARGE_LEVELS).mean()))
     return sums, drawn
 
 
@@ -112,8 +112,8 @@ def measures(t):
     pairs = t.get('crop_pairs', 0)
     return dict(lost_added_crops_ratio=ratio(t.get('_crops_lost_added', 0), t.get('base_lines', 0)),
                 crops_differing_ratio=ratio(t.get('_crops_differing', 0), pairs),
-                crops_drifted_ratio=ratio(t.get('_crops_drifted', 0), pairs),
-                crops_visible_ratio=ratio(t.get('_crops_visible', 0), pairs),
+                crops_changed_ratio=ratio(t.get('_crops_changed', 0), pairs),
+                crops_changed_large_ratio=ratio(t.get('_crops_changed_large', 0), pairs),
                 crops_height_changed_ratio=ratio(t.get('_crops_height_changed', 0), pairs),
                 crops_width_changed_ratio=ratio(t.get('_crops_width_changed', 0), pairs))
 
@@ -142,7 +142,7 @@ class Unit:
         return sums, drawn, {}
 
     def write_page_files(self, folder, row, drawn, reasons):
-        """What differs on a page shown (reasons: the measures it is shown for): its drifted crops."""
+        """What differs on a page shown (reasons: the measures it is shown for): its changed crops."""
         draw_crops(os.path.join(folder, DIFFER, row['page']) + '.png', row['page'], drawn, *self.txns, row)
 
 
@@ -150,16 +150,17 @@ class Unit:
 # the private records, never referred to from summary.md.
 
 DIFFER = 'pages_that_differ'
-IMAGE_CROPS = 30          # at most this many crops on a page's image, the most drifted first
+IMAGE_CROPS = 30          # at most this many crops on a page's image, the most changed first
 
 
 def draw_crops(path, page, drawn, base_txn, new_txn, row):
-    """Per drifted crop (the most drifted first): its base and new crop and where they differ, on the base crop
-    lightened: red the drifted pixels (over CROP_DRIFT_LEVELS), dark red the visibly changed (over CROP_VISIBLE_LEVELS)."""
+    """Per changed crop (the most changed first): its base and new crop and where they differ, on the base crop
+    lightened: red the changed pixels (over CROP_CHANGE_LEVELS), dark red those changed a lot (over
+    CROP_CHANGE_LARGE_LEVELS)."""
     import cv2
     items = sorted(drawn, key=lambda d: -d[2])
     blocks = []
-    for key, kind, drift, visible in items[:IMAGE_CROPS]:
+    for key, kind, changed, large in items[:IMAGE_CROPS]:
         imgs = []
         for txn in (base_txn, new_txn):
             data = txn.get(key)
@@ -168,22 +169,22 @@ def draw_crops(path, page, drawn, base_txn, new_txn, row):
         w = max(x.shape[1] for x in imgs if x is not None)
         h = max(x.shape[0] for x in imgs if x is not None)
         empty = np.full((h, w, 3), 235, np.uint8)
-        parts = [caption(w, f"{key.decode()[len(page) + 1:]}  {kind}  drifted pixels {drift:.3f}  "
-                                      f"visibly changed {visible:.3f}"),
+        parts = [caption(w, f"{key.decode()[len(page) + 1:]}  {kind}  changed pixels {changed:.3f}  "
+                                      f"changed a lot {large:.3f}"),
                  a if a is not None else empty, b if b is not None else empty]
         if kind in ('differs', 'resized'):
             d = crop_diff(a, b)
             diff = np.full(d.shape + (3,), 255, np.uint8)
             diff[:a.shape[0], :a.shape[1]] = (a * 0.3 + 255 * 0.7).astype(np.uint8)
-            diff[d > CROP_DRIFT_LEVELS] = (0, 0, 255)
-            diff[d > CROP_VISIBLE_LEVELS] = (0, 0, 120)
+            diff[d > CROP_CHANGE_LEVELS] = (0, 0, 255)
+            diff[d > CROP_CHANGE_LARGE_LEVELS] = (0, 0, 120)
             parts.append(diff)
         parts.append(np.full((8, w, 3), 255, np.uint8))
         blocks.append(stack(parts, max(p.shape[1] for p in parts)))
-    head = caption(max(b.shape[1] for b in blocks), f"{page}  {row.get('verdict') or ''}  {row.get('why') or row.get('shown') or ''}  crops drifted {len(items)}"
+    head = caption(max(b.shape[1] for b in blocks), f"{page}  {row.get('verdict') or ''}  {row.get('why') or row.get('shown') or ''}  crops changed {len(items)}"
                           + (f", the first {IMAGE_CROPS} shown" if len(items) > IMAGE_CROPS else '')
-                          + f"  rows: base, new, where they differ (red: by more than {CROP_DRIFT_LEVELS} grey levels, "
-                            f"dark red: by more than {CROP_VISIBLE_LEVELS})")
+                          + f"  rows: base, new, where they differ (red: by more than {CROP_CHANGE_LEVELS} grey levels, "
+                            f"dark red: by more than {CROP_CHANGE_LARGE_LEVELS})")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     cv2.imwrite(path, stack([head] + blocks, max(b.shape[1] for b in [head] + blocks)))
 
@@ -201,30 +202,30 @@ MEASURE_COLS = {
                      ('crops_height_changed_ratio', 'crops of another height (of pairs)'),
                      ('crops_width_changed_ratio', 'crops of another width (of pairs)'),
                      ('crops_differing_ratio', 'crops differing (of pairs)'),
-                     ('crops_drifted_ratio', 'crops drifted (of pairs)'),
-                     ('crops_visible_ratio', 'crops visibly changed (of pairs)'),
-                     ('crop_drift_max', 'max drifted pixels in a pair'),
-                     ('crop_visible_max', 'max visibly changed pixels in a pair')],
+                     ('crops_changed_ratio', 'crops changed (of pairs)'),
+                     ('crops_changed_large_ratio', 'crops changed a lot (of pairs)'),
+                     ('crop_changed_max', 'max changed pixels in a pair'),
+                     ('crop_changed_large_max', 'max pixels changed a lot in a pair')],
 }
 
 # The order of the columns of a unit's pages.tsv and page_lists.tsv (columns not named follow in their own order)
 STAGE_COLS = {
     'LINE_CROPPER': ('base_lines', 'lost_added_crops_ratio', 'crop_pairs', 'crops_height_changed_ratio', 'crops_width_changed_ratio',
-                     'crops_differing_ratio', 'crops_drifted_ratio',
-                     'crops_visible_ratio', 'crop_drift_max', 'crop_visible_max'),
+                     'crops_differing_ratio', 'crops_changed_ratio',
+                     'crops_changed_large_ratio', 'crop_changed_max', 'crop_changed_large_max'),
 }
 
 
 def severity(row):
-    """The sort key of a page within its verdict, the worst first: the lost and added crops, the visible and drifted
-    ratios."""
+    """The sort key of a page within its verdict, the worst first: the shares of crops lost and added, changed a lot
+    and changed."""
     def num(k, default):
         return default if row.get(k) in (None, '') else float(row[k])
-    return tuple(-num(k, 0.0) for k in ('lost_added_crops_ratio', 'crops_visible_ratio', 'crops_drifted_ratio'))
+    return tuple(-num(k, 0.0) for k in ('lost_added_crops_ratio', 'crops_changed_large_ratio', 'crops_changed_ratio'))
 
 
 def summary_diff(rows):
     """The largest difference of the stage's units, for summary.md."""
     return f"lost+added crops {fmt(max(r['lost_added_crops_ratio'] for r in rows))} (of base lines); " \
-           f"crops drifted {fmt(max(r['crops_drifted_ratio'] for r in rows))}, visibly changed " \
-           f"{fmt(max(r['crops_visible_ratio'] for r in rows))} (of pairs)"
+           f"crops changed {fmt(max(r['crops_changed_ratio'] for r in rows))}, changed a lot " \
+           f"{fmt(max(r['crops_changed_large_ratio'] for r in rows))} (of pairs)"

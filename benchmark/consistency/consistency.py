@@ -30,9 +30,9 @@ For every benchmark both hold and every unit both hold, on the pages both units 
                     Not the reading order (not evaluated by the benchmark yet, docs/benchmark.md)
     LINE_CROPPER    the crops lost (cropped by base only) and added (by new only), matched by their key (page and
                     line), as a share of the base's lines; of the crops both cut (pairs), as a share of the pairs:
-                    those that differ in any byte, those that drifted (more than CROP_PIXEL_SHARE of their pixels
-                    differ by more than CROP_DRIFT_LEVELS grey levels: can influence OCR, judged) and those that
-                    changed visibly (by more than CROP_VISIBLE_LEVELS: a person can tell, HEAVY on a page); a pair of
+                    those that differ in any byte, those that changed (more than CROP_PIXEL_SHARE of their pixels
+                    differ by more than CROP_CHANGE_LEVELS grey levels: can influence OCR, judged) and those that
+                    changed a lot (by more than CROP_CHANGE_LARGE_LEVELS: a person can tell, HEAVY on a page); a pair of
                     another size (its share reported per dimension: height, width) is compared where both have pixels
                     (top-left corners aligned), the pixels of one only count as changed; of each page the largest
                     share of such pixels in a pair
@@ -40,9 +40,9 @@ For every benchmark both hold and every unit both hold, on the pages both units 
                     the base (a CER between the commits, the text as the engine wrote it); lines lost (output by
                     base only) and added (by new only), matched by line id, as a share of the base's lines; of the
                     lines both output (the same input: what each side says about it, whatever text it read), those
-                    whose confidence changed by more than CONF_CHANGE (as a share of them) and the largest change; for
-                    OCR the logit frames (steps) whose probabilities changed by more than FRAME_CHANGE (total
-                    variation), as a share of the frames compared (the full logits, or the sparse ones where only
+                    whose confidence changed by more than CONF_CHANGE and by more than CONF_CHANGE_LARGE (as shares of
+                    them); for OCR the logit frames (steps) whose probabilities changed by more than FRAME_CHANGE
+                    (total variation), as a share of the frames compared (the full logits, or the sparse ones where only
                     they are): of a CTC model the frames both have (the same slices of the crop), of a transformer
                     its steps up to the first character the texts differ in (after it the steps predict different
                     characters); frames of one side only are not compared; the lines whose logits changed their
@@ -93,7 +93,7 @@ Writes <new records>/<benchmark>/consistency/<base>/, laid out like the records:
         pages_that_differ*/  what differs on every WARN and HEAVY page; they show the pages' content: private
                           records only
         pages_that_differ/<page>.png   LAYOUT_PARSER: the layout of base and new side by side (what did not pass
-                          drawn thick); LINE_CROPPER: the drifted crops (base, new, the difference marked)
+                          drawn thick); LINE_CROPPER: the changed crops (base, new, the difference marked)
         pages_that_differ_in_text/<page>.base.txt, <page>.new.txt   OCR, DECODER (a page whose text differs): the
                           page's text of each side, to compare with a diff tool (meld): every line as
                           line_id<TAB>text, the same lines in the same order in both (empty: a line only the other

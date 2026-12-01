@@ -57,7 +57,7 @@ HEAVY_PAGE_LIMITS = {
 HEAVY_PAGE_LIMITS['DECODER'] = HEAVY_PAGE_LIMITS['OCR']
 
 # Added up over pages as the largest, not summed
-SUM_MAX = {'conf_change_max'}
+SUM_MAX = set()
 INFER_DROP = set()  # infer.py's per page differences not written
 
 # Comparing two different engines (see consistency.py, --base-unit): the measures that compare an engine's internals
@@ -65,9 +65,9 @@ INFER_DROP = set()  # infer.py's per page differences not written
 # pages shown, worst first, each (measure, lower is worse): a page is shown for a measure when it differs at all (text
 # change and a worse CER, plain or modernized, above 0, ALTO words F1 below 1)
 ENGINE_INTERNAL = {
-    'OCR': {'conf_changed_ratio', 'conf_change_max', 'frames_changed_ratio', 'logits_length_changed_ratio',
+    'OCR': {'conf_changed_ratio', 'conf_changed_large_ratio', 'frames_changed_ratio', 'logits_length_changed_ratio',
             'logits_charset_changed_ratio'},
-    'DECODER': {'conf_changed_ratio', 'conf_change_max'},
+    'DECODER': {'conf_changed_ratio', 'conf_changed_large_ratio'},
 }
 SHOW_BY = {stage: [('text_change_ratio', False), ('cer_change', False), ('cer_modern_change', False),
                    ('alto_words_f1', True)] for stage in STAGES}
@@ -81,6 +81,9 @@ FRAME_CHANGE = 0.1
 # sure each side is of it, whatever text it read): a change of libraries moves about a per cent of the lines beyond it,
 # almost all of them only a little. A line with a confidence on one side only changed by 1
 CONF_CHANGE = 0.01
+# ... and changed a lot when by more than CONF_CHANGE_LARGE: enough to cross a threshold (a .tNN confidence filter, a
+# limit a user reviews lines by): a few lines per unit at most under a change of libraries
+CONF_CHANGE_LARGE = 0.1
 
 TRANSFORMER = 'pytorch_ocr-transformer'  # the [OCR] METHOD of a transformer, in a unit's engine.json config
 
@@ -330,7 +333,7 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=Non
     a = {i: (t, c) for i, t, c in read_page(base, page)}
     b = {i: (t, c) for i, t, c in read_page(new, page)}
     sums = dict(base_lines=len(a), new_lines=len(b), lines_lost=0, lines_added=0, _lines_changed=0, base_chars=0,
-                edits=0, _conf_lines=0, _conf_changed=0, conf_change_max=0.0)
+                edits=0, _conf_lines=0, _conf_changed=0, _conf_changed_large=0)
     for i in a:
         if i not in b:
             sums['lines_lost'] += 1
@@ -341,7 +344,7 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=Non
             d = abs(float(ca) - float(cb)) if ca and cb else 1.0
             sums['_conf_lines'] += 1
             sums['_conf_changed'] += d > CONF_CHANGE
-            sums['conf_change_max'] = max(sums['conf_change_max'], round(d, 6))
+            sums['_conf_changed_large'] += d > CONF_CHANGE_LARGE
         if ta != tb:
             sums['edits'] += Levenshtein.distance(ta, tb)
             sums['_lines_changed'] += 1
@@ -422,6 +425,7 @@ def measures(t):
                lost_added_lines_ratio=ratio(t.get('lines_lost', 0) + t.get('lines_added', 0), t.get('base_lines', 0)))
     if t.get('_conf_lines'):
         out['conf_changed_ratio'] = round(t['_conf_changed'] / t['_conf_lines'], 6)
+        out['conf_changed_large_ratio'] = round(t['_conf_changed_large'] / t['_conf_lines'], 6)
     for level in CONF_LEVELS:
         k = conf_key(level)
         if t.get(f'_{k}_chars') is not None:
@@ -578,7 +582,8 @@ MEASURE_COLS = {
             ('text_change_c90_ratio', 'text change, chars conf >= 0.9'),
             ('lines_changed_ratio', 'lines changed (of base lines)'),
             ('lost_added_lines_ratio', 'lost+added (of base lines)'),
-            ('conf_changed_ratio', 'conf changed (of paired lines)'), ('conf_change_max', 'max conf change'),
+            ('conf_changed_ratio', 'conf changed (of paired lines)'),
+            ('conf_changed_large_ratio', 'conf changed a lot (of paired lines)'),
             ('frames_changed_ratio', 'logit frames changed (of compared)'),
             ('logits_length_changed_ratio', 'logits length changed'),
             ('logits_charset_changed_ratio', 'logits charset changed (lines with logits)'),
@@ -596,7 +601,8 @@ MEASURE_COLS = {
                 ('text_change_c80_ratio', 'text change, chars conf >= 0.8'),
                 ('text_change_c90_ratio', 'text change, chars conf >= 0.9'),
                 ('lines_changed_ratio', 'lines changed (of base lines)'),
-                ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (of paired lines)'), ('conf_change_max', 'max conf change'),
+                ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (of paired lines)'),
+                ('conf_changed_large_ratio', 'conf changed a lot (of paired lines)'),
                 ('alto_words_f1', 'ALTO words F1'), ('alto_words_moved', 'ALTO words moved'),
                 ('alto_words_fn', 'ALTO words FN'), ('alto_words_fp', 'ALTO words FP'),
                 ('outputs_mismatch_new_ratio', 'outputs disagree, new (of lines)'),
@@ -612,7 +618,7 @@ STAGE_COLS = {
             'text_change_c0_ratio', 'text_change_c50_ratio', 'text_change_c80_ratio', 'text_change_c90_ratio',
             'chars_c90', 'conf_lines_failed',
             'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
-            'conf_changed_ratio', 'conf_change_max',
+            'conf_changed_ratio', 'conf_changed_large_ratio',
             'frames_changed_ratio', 'logits_length_changed_ratio', 'logits_charset_changed_ratio',
             'alto_words_f1', 'alto_words_precision', 'alto_words_recall', 'alto_words_fn', 'alto_words_moved',
             'alto_words_fp', 'outputs_mismatch_new_ratio', 'outputs_mismatch_base_ratio',
