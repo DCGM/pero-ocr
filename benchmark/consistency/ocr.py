@@ -335,7 +335,7 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=Non
         alto_kind = outputs['alto']
         aa, ab = read_alto(base, alto_kind, page), read_alto(new, alto_kind, page)
         sums.update(_words_base=0, _words_new=0, _words_tp=0, _words_moved=0)
-        for i in aa.keys() & ab.keys():
+        for i in (i for i in aa if i in ab):  # in the base's order: the page's image the same on every run
             compare_alto_words(aa[i][1], ab[i][1], aa[i][0], sums, words)
         # each side alone: its outputs agree with its records
         for side, folder, texts in (('base', base, a), ('new', new, b)):
