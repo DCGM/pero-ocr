@@ -106,8 +106,8 @@ Exit code 1 when a unit fails (not EXPECTED), 0 otherwise.
 
 Two units (--base-unit, --new-unit, of one stage and benchmark; e.g. two networks run in one registry) are compared
 into --out, laid out as a unit's folder above, plus run.json. Units of the same engine are judged as usual. Two
-different engines are not judged (the tolerances are the noise of one engine under other code): no verdicts, without
-the measures of an engine's internals (each stage's ENGINE_INTERNAL), and what differs is written for the
+different engines are not judged (the tolerances are the noise of one engine under other code): no verdicts (the
+logits compared only between models of the same kind, CTC or transformer), and what differs is written for the
 --pages-to-show pages that differ most by each of the stage's SHOW_BY measures (pages.tsv: shown), with the annotated
 pages whose CER got worse and better most (benchmark/README.md, "Comparing two engines").
 """
@@ -266,12 +266,10 @@ def shown_pages(rows, show_by, n):
 
 def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None, judged=True, show=20):
     """The rows of a unit: per page list and per page; with folder, what differs on its WARN and HEAVY pages (the
-    stage's module writes it). Not judged (two different engines, --base-unit): no verdicts, without the measures of
-    an engine's internals (the stage's ENGINE_INTERNAL), and what differs on the <show> pages that differ most by each
-    of the stage's SHOW_BY measures, in a column shown."""
+    stage's module writes it). Not judged (two different engines, --base-unit): no verdicts, and what differs on the
+    <show> pages that differ most by each of the stage's SHOW_BY measures, in a column shown."""
     stage = uid.split('/')[0]
     mod = MODULES[stage]
-    internal = set() if judged else mod.ENGINE_INTERNAL[stage]
     sum_max = mod.SUM_MAX | INFER_SUM_MAX
     base_rows, new_rows = pages_tsv(base), pages_tsv(new)
     unit = mod.Unit(uid, base, new, base_rows, new_rows, dataset, refs)
@@ -303,7 +301,7 @@ def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None, judged=
         row.update(mod.measures(total), **resources(sel, base_rows, new_rows))
         if judged:
             row['verdict'], row['why'] = judge(row, TOLERANCES[stage], mod.LOWER_IS_WORSE, can_fail=name == ALL)
-        list_rows.append({k: v for k, v in row.items() if k not in internal})
+        list_rows.append(row)
     pages_out, reasons = [], {}
     for p, sums in page_rows:
         sums = dict(sums, **ann.get(p, {}).get(ALL, {}))
@@ -316,7 +314,7 @@ def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None, judged=
                 row['verdict'] = HEAVY
             if row['verdict'] in (WARN, HEAVY):
                 reasons[p] = set(row['why'].split()) | set(heavy_measures)
-        pages_out.append({k: v for k, v in row.items() if k not in internal})
+        pages_out.append(row)
     if not judged:
         reasons = shown_pages(pages_out, mod.SHOW_BY[stage], show)
         for r in pages_out:
@@ -539,16 +537,15 @@ def write_comparison(folder, info, row, list_rows, page_rows, show):
     pages.tsv (pages_that_differ*/ are written by compare_unit)."""
     stage = info['stage']
     mod = MODULES[stage]
-    internal = mod.ENGINE_INTERNAL[stage]
     lists = [r for r in list_rows if r['page_list'] == ALL] + sorted(
         [r for r in list_rows if r['page_list'] != ALL], key=lambda r: r['page_list'])
     pages = sorted(page_rows, key=lambda r: (not r.get('shown'), *mod.severity(r), r['page']))
-    first = RESOURCE_COLS + tuple(k for k in mod.STAGE_COLS.get(stage, ()) if k not in internal)
+    first = RESOURCE_COLS + mod.STAGE_COLS.get(stage, ())
     write_tsv(os.path.join(folder, 'page_lists.tsv'), [{k: v for k, v in r.items() if k != 'unit'} for r in lists],
               ('page_list', 'pages') + first)
     write_tsv(os.path.join(folder, 'pages.tsv'), [{k: v for k, v in r.items() if k != 'unit'} for r in pages],
               ('page', 'shown') + first)
-    cols = [(k, c) for k, c in mod.MEASURE_COLS[stage] if k not in internal]
+    cols = mod.MEASURE_COLS[stage]
     res_cols = cols + [(k, c) for k, c in (('seconds_ratio', 'time new/base'), ('gpu_peak_mb_ratio', 'GPU mem new/base'))
                        if row.get(k) is not None]
     L = [f"# Comparison of two engines: {stage}", '',
@@ -557,8 +554,7 @@ def write_comparison(folder, info, row, list_rows, page_rows, show):
          f"- benchmark `{info['benchmark']}`; environment: "
          + ('the same' if not info['environment_differences'] else
             'differs (differences may come from it too): ' + '; '.join(info['environment_differences'])), '',
-         'Two different engines: their differences are measured, not judged (no verdicts); the measures of an '
-         'engine\'s internals are left out' + (f" ({', '.join(sorted(internal))})" if internal else '') + '. '
+         'Two different engines: their differences are measured, not judged (no verdicts). '
          f"Pages compared: {row['pages']}"
          + (f"; only in base {row['pages_base_only']}, only in new {row['pages_new_only']}"
             if row['pages_base_only'] or row['pages_new_only'] else '') + '.', '']

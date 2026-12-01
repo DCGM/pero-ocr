@@ -34,10 +34,8 @@ SUM_MAX = {'crop_changed_max', 'crop_changed_large_max'}
 # infer.py's per page differences not written: the count of the lines cropped (lost_added_crops_ratio tells which)
 INFER_DROP = {'lines_diff'}
 
-# Comparing two different engines (see consistency.py, --base-unit): the measures that compare an engine's internals
-# (none), and those that rank the pages shown, worst first, each (measure, lower is worse): a page is shown for a
-# measure when it differs at all (above 0)
-ENGINE_INTERNAL = {'LINE_CROPPER': set()}
+# Comparing two different engines (see consistency.py, --base-unit): the measures that rank the pages shown, worst
+# first, each (measure, lower is worse): a page is shown for a measure when it differs at all (above 0)
 SHOW_BY = {'LINE_CROPPER': [('crops_changed_ratio', False), ('lost_added_crops_ratio', False)]}
 
 # A crop changed (can influence OCR) when more than CROP_PIXEL_SHARE of its pixels differ by more than

@@ -32,10 +32,8 @@ HEAVY_PAGE_LIMITS = {
 SUM_MAX = {'regions_hausdorff_max_rel', 'lines_drift_max_rel', 'lines_hausdorff_max_rel', 'lines_height_max_rel'}
 INFER_DROP = set()  # infer.py's per page differences not written
 
-# Comparing two different engines (see consistency.py, --base-unit): the measures that compare an engine's internals,
-# meaningless between two engines, left out (none); the measures that rank the pages shown, worst first, each
-# (measure, lower is worse): a page is shown for a measure when it differs at all (F1 below 1)
-ENGINE_INTERNAL = {'LAYOUT_PARSER': set()}
+# Comparing two different engines (see consistency.py, --base-unit): the measures that rank the pages shown, worst
+# first, each (measure, lower is worse): a page is shown for a measure when it differs at all (F1 below 1)
 SHOW_BY = {'LAYOUT_PARSER': [('lines_f1', True), ('regions_f1', True)]}
 
 

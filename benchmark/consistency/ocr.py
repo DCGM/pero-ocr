@@ -60,15 +60,11 @@ HEAVY_PAGE_LIMITS['DECODER'] = HEAVY_PAGE_LIMITS['OCR']
 SUM_MAX = set()
 INFER_DROP = set()  # infer.py's per page differences not written
 
-# Comparing two different engines (see consistency.py, --base-unit): the measures that compare an engine's internals
-# (its logits, its confidences), meaningless between two networks, left out; and those that rank the
-# pages shown, worst first, each (measure, lower is worse): a page is shown for a measure when it differs at all (text
-# change and a worse CER, plain or modernized, above 0, ALTO words F1 below 1)
-ENGINE_INTERNAL = {
-    'OCR': {'conf_changed_ratio', 'conf_changed_large_ratio', 'frames_changed_ratio', 'logits_length_changed_ratio',
-            'logits_charset_changed_ratio'},
-    'DECODER': {'conf_changed_ratio', 'conf_changed_large_ratio'},
-}
+# Comparing two different engines (see consistency.py, --base-unit): the measures that rank the pages shown, worst
+# first, each (measure, lower is worse): a page is shown for a measure when it differs at all (text change and a worse
+# CER, plain or modernized, above 0, ALTO words F1 below 1). The confidence and the logits are compared as for one
+# engine (what each says about the same input), the logit frames only between two models of the same kind (CTC or
+# transformer) and on lines of the same charset
 SHOW_BY = {stage: [('text_change_ratio', False), ('cer_change', False), ('cer_modern_change', False),
                    ('alto_words_f1', True)] for stage in STAGES}
 
@@ -387,13 +383,14 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=Non
         # first character the texts differ in; those of one side only are not compared, not counted as changed
         changes = []
         for i in paired:
-            if i in other:
+            if i in other or steps is None:
                 continue
             n = compared_frames(a[i][0], b[i][0], la[i].shape[0], lb[i].shape[0], steps)
             changes.append(frame_changes(la[i][:n], lb[i][:n]))
         # the lines whose logits changed their length (frames, steps; reported): CTC every line compared, a
         # transformer those with the same text (with another text its steps are another number anyway)
-        length = [i for i in paired if i not in other and (not steps or a[i][0] == b[i][0])]
+        length = [i for i in paired
+                  if i not in other and steps is not None and (not steps or a[i][0] == b[i][0])]
         sums['_logits_lines'] = len(length)
         sums['_logits_length_changed'] = sum(la[i].shape[0] != lb[i].shape[0] for i in length)
         changes = [c for c in changes if c is not None]
@@ -481,9 +478,10 @@ class Unit:
                                      for f in (base, new))
             self.kind = kept_by_all('logits', *self.logits_dirs)
 
-        # a transformer's logits are decoder steps, not slices of the line image (compared_frames)
-        self.steps = any(TRANSFORMER in (read_json(os.path.join(f, 'engine.json')).get('config') or '')
-                         for f in (base, new))
+        # a transformer's logits are decoder steps, not slices of the line image (compared_frames); a CTC model's
+        # frames and a transformer's steps are not compared (None: two engines of different kinds)
+        kinds = {TRANSFORMER in (read_json(os.path.join(f, 'engine.json')).get('config') or '') for f in (base, new)}
+        self.steps = kinds.pop() if len(kinds) == 1 else None
 
         def own(folder):
             return {name: kept_by_all(name, folder) for name in ('alto', 'page_xml')}

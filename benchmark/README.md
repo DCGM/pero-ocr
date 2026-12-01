@@ -347,10 +347,11 @@ OCR run) and compare the two units:
 
 The folder is laid out as a unit's above (`report.md`, `pages.tsv`, `page_lists.tsv`, `run.json`,
 `pages_that_differ*/`). Units of the same engine are judged as usual. Two different engines are not judged: there are
-no verdicts (the tolerances are the noise of one engine under other code, not what two networks may differ by), and
-the measures of an engine's internals, which mean nothing between two networks, are left out (OCR: the logit frames,
-logits length and charset, the confidence of the same text; decoder: the confidence). Shown: the text change (also by
-the confidence of the characters), lost and added lines, the ALTO words, on the annotated lines the CER of both and its
+no verdicts (the tolerances are the noise of one engine under other code, not what two networks may differ by). Shown:
+the text change (also by the confidence of the characters), lost and added lines, the confidence and the logits of the
+lines both output (what each engine says about the same input; the logit frames only between two models of the same
+kind, CTC or transformer, and of the same charset: the share of lines of another charset says when they are not),
+the ALTO words, on the annotated lines the CER of both and its
 change (also modernized, as `score.py`: long s as s, a combining e as an umlaut, so that a change of transcription
 convention is not read as worse reading), time and GPU memory new / base; per page list too. The report lists the annotated pages whose CER got worse
 and better most, and the pages that differ most by each of the stage's measures (`--pages-to-show`, 20 each), with
