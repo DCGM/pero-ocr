@@ -34,6 +34,12 @@ SUM_MAX = {'crop_drift_max', 'crop_visible_max'}
 # infer.py's per page differences not written: the count of the lines cropped (lost_added_crops_ratio tells which)
 INFER_DROP = {'lines_diff'}
 
+# Comparing two different engines (see consistency.py, --base-unit): the measures that compare an engine's internals
+# (none), and those that rank the pages shown, worst first, each (measure, lower is worse): a page is shown for a
+# measure when it differs at all (above 0)
+ENGINE_INTERNAL = {'LINE_CROPPER': set()}
+SHOW_BY = {'LINE_CROPPER': [('crops_drifted_ratio', False), ('lost_added_crops_ratio', False)]}
+
 # A crop drifted (can influence OCR) when more than CROP_PIXEL_SHARE of its pixels differ by more than
 # CROP_DRIFT_LEVELS grey levels, and changed visibly (a person can tell) when by more than CROP_VISIBLE_LEVELS (about 6 %
 # of the range). A change of libraries leaves pixels off by 1-2 levels of rounding, often many of a crop's pixels:
@@ -135,8 +141,8 @@ class Unit:
         sums, drawn = compare_crops_page(page, self.base_rows, self.new_rows, *self.txns)
         return sums, drawn, {}
 
-    def write_page_files(self, folder, row, drawn, heavy_measures):
-        """What differs on a WARN or HEAVY page: its drifted crops."""
+    def write_page_files(self, folder, row, drawn, reasons):
+        """What differs on a page shown (reasons: the measures it is shown for): its drifted crops."""
         draw_crops(os.path.join(folder, DIFFER, row['page']) + '.png', row['page'], drawn, *self.txns, row)
 
 
@@ -174,7 +180,7 @@ def draw_crops(path, page, drawn, base_txn, new_txn, row):
             parts.append(diff)
         parts.append(np.full((8, w, 3), 255, np.uint8))
         blocks.append(stack(parts, max(p.shape[1] for p in parts)))
-    head = caption(max(b.shape[1] for b in blocks), f"{page}  {row['verdict']}  {row.get('why') or ''}  crops drifted {len(items)}"
+    head = caption(max(b.shape[1] for b in blocks), f"{page}  {row.get('verdict') or ''}  {row.get('why') or row.get('shown') or ''}  crops drifted {len(items)}"
                           + (f", the first {IMAGE_CROPS} shown" if len(items) > IMAGE_CROPS else '')
                           + f"  rows: base, new, where they differ (red: by more than {CROP_DRIFT_LEVELS} grey levels, "
                             f"dark red: by more than {CROP_VISIBLE_LEVELS})")

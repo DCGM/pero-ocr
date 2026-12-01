@@ -2,7 +2,8 @@
 stored in. score/ scores against them, consistency/ measures the annotated lines on them.
 
 A test list has one line per row, "<page>-<line_id>.jpg <reference text>", where <page> is the page's file name in
-the benchmark. The reference text is NFC with single spaces and no space at the start or end: clean().
+the benchmark. The reference text is NFC with single spaces and no space at the start or end: clean(). modernize()
+rewrites a text by the modern German rules of the training data, for the modernized CER.
 """
 import os
 import sys
@@ -12,6 +13,19 @@ import unicodedata
 def clean(text):
     """The text in the form of the references: NFC, single spaces, none at the start or end."""
     return ' '.join(unicodedata.normalize('NFC', text or '').split())
+
+
+# The modern German rules of the training data (the "modern_german" test sets of the PERO training scripts): a vowel with
+# a combining small e above (U+0364) to the vowel with umlaut or diaeresis, long s to s
+MODERN = [(v + '\u0364', u) for v, u in zip('AEIOUaeiou', 'ÄËÏÖÜäëïöü')] + [('ſ', 's')]
+
+
+def modernize(text):
+    """The text by the modern German rules of the training data (MODERN), for the modernized CER: models that write
+    long s and models that write s are scored alike."""
+    for old, new in MODERN:
+        text = text.replace(old, new)
+    return text
 
 
 def load_lists(dataset):

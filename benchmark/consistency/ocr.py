@@ -6,9 +6,9 @@ import pickle
 import numpy as np
 import Levenshtein
 
-from common import ALL, HEAVY, PANEL_HEIGHT, add, caption, fmt, page_image, ratio
+from common import ALL, PANEL_HEIGHT, add, caption, fmt, page_image, ratio, stack
 from records import held_pages, kept_outputs, read_page
-from references import clean
+from references import clean, modernize
 
 STAGES = ('OCR', 'DECODER')
 
@@ -59,6 +59,18 @@ HEAVY_PAGE_LIMITS['DECODER'] = HEAVY_PAGE_LIMITS['OCR']
 # Added up over pages as the largest, not summed
 SUM_MAX = {'conf_change_max'}
 INFER_DROP = set()  # infer.py's per page differences not written
+
+# Comparing two different engines (see consistency.py, --base-unit): the measures that compare an engine's internals
+# (its logits, its confidences of the same text), meaningless between two networks, left out; and those that rank the
+# pages shown, worst first, each (measure, lower is worse): a page is shown for a measure when it differs at all (text
+# change and a worse CER, plain or modernized, above 0, ALTO words F1 below 1)
+ENGINE_INTERNAL = {
+    'OCR': {'conf_changed_ratio', 'conf_change_max', 'frames_changed_ratio', 'logits_length_changed_ratio',
+            'logits_charset_changed_ratio'},
+    'DECODER': {'conf_changed_ratio', 'conf_change_max'},
+}
+SHOW_BY = {stage: [('text_change_ratio', False), ('cer_change', False), ('cer_modern_change', False),
+                   ('alto_words_f1', True)] for stage in STAGES}
 
 # A frame (step) of a line's logits changed when its probabilities changed by more than FRAME_CHANGE (total variation,
 # 0 to 1). A change of libraries keeps a transformer's frames within it; in a CTC model it changes a fraction of a per
@@ -274,7 +286,8 @@ def frame_changes(a, b):
 
 # The annotated lines
 
-ANN_KEYS = ('ann_lines', 'ann_lines_changed', 'ann_ref_chars', 'ann_edits', 'ann_errors_base', 'ann_errors_new')
+ANN_KEYS = ('ann_lines', 'ann_lines_changed', 'ann_ref_chars', 'ann_edits', 'ann_errors_base', 'ann_errors_new',
+            'ann_ref_chars_modern', 'ann_errors_modern_base', 'ann_errors_modern_new')
 
 
 def compare_annotated(a, b, refs):
@@ -286,6 +299,11 @@ def compare_annotated(a, b, refs):
         one = dict(ann_lines=1, ann_lines_changed=int(ta != tb), ann_ref_chars=len(ref),
                    ann_edits=Levenshtein.distance(ta, tb), ann_errors_base=Levenshtein.distance(clean(ta), ref),
                    ann_errors_new=Levenshtein.distance(clean(tb), ref))
+        # the modernized CER (as score.py): both texts by the modern German rules, long s and s alike
+        mref = modernize(ref)
+        one.update(ann_ref_chars_modern=len(mref),
+                   ann_errors_modern_base=Levenshtein.distance(modernize(clean(ta)), mref),
+                   ann_errors_modern_new=Levenshtein.distance(modernize(clean(tb)), mref))
         for name in {n for n, _ in entries} | {ALL}:
             add(out.setdefault(name, {}), one)
     return out
@@ -411,6 +429,11 @@ def measures(t):
         out.update(ann_text_change_ratio=ratio(t['ann_edits'], chars), cer_base=ratio(t['ann_errors_base'], chars),
                    cer_new=ratio(t['ann_errors_new'], chars))
         out['cer_change'] = round(out['cer_new'] - out['cer_base'], 6)
+        if t.get('ann_ref_chars_modern') is not None:
+            m = t['ann_ref_chars_modern']
+            out.update(cer_modern_base=ratio(t['ann_errors_modern_base'], m),
+                       cer_modern_new=ratio(t['ann_errors_modern_new'], m))
+            out['cer_modern_change'] = round(out['cer_modern_new'] - out['cer_modern_base'], 6)
     return out
 
 
@@ -426,8 +449,10 @@ class Unit:
         if uid.split('/')[0] == 'OCR':
             self.kind = kept_by_all('logits', base, new)
         else:
-            # DECODER/<lm>@<ocr>@<cropper> decodes the logits of OCR/<ocr>@<cropper> of the same records
-            self.logits_dirs = tuple(os.path.join(os.path.dirname(os.path.dirname(f)), 'OCR', uid.split('@', 1)[1])
+            # DECODER/<lm>@<ocr>@<cropper> decodes the logits of OCR/<ocr>@<cropper> of the same records (each side
+            # its own: two different decoders may decode different OCR runs)
+            self.logits_dirs = tuple(os.path.join(os.path.dirname(os.path.dirname(f)), 'OCR',
+                                                  os.path.basename(os.path.normpath(f)).split('@', 1)[1])
                                      for f in (base, new))
             self.kind = kept_by_all('logits', *self.logits_dirs)
 
@@ -444,13 +469,12 @@ class Unit:
         return compare_text_page(self.base, self.new, page, self.kind, self.refs.get(page), self.logits_dirs,
                                  self.outputs)
 
-    def write_page_files(self, folder, row, drawn, heavy_measures):
-        """What differs on a WARN or HEAVY page: its text, its ALTO words when they are why it warns or is HEAVY."""
+    def write_page_files(self, folder, row, drawn, reasons):
+        """What differs on a page shown (reasons: the measures it is shown for: those it warns on or is HEAVY for, or
+        ranks among the most different by): its text, its ALTO words when they are a reason."""
         if drawn['text']:
             write_differ(os.path.join(folder, DIFFER_TEXT, row['page']), drawn['text'])
-        # the words only when the page warns or is HEAVY because of them
-        if drawn['words'] and ('alto_words_f1' in (row.get('why') or '').split()
-                               or (row['verdict'] == HEAVY and 'alto_words_f1' in heavy_measures)):
+        if drawn['words'] and 'alto_words_f1' in reasons:
             draw_words(os.path.join(folder, DIFFER_ALTO, row['page']) + '.png', row['page'], drawn['words'],
                        self.dataset, row)
 
@@ -504,10 +528,10 @@ def draw_words(path, page, words, dataset, row):
         panels.append(np.vstack([caption(canvas.shape[1], label), canvas]))
     gap = np.full((panels[0].shape[0], 12, 3), 255, np.uint8)
     body = np.hstack([panels[0], gap, panels[1]])
-    head = caption(body.shape[1], f"{page}  {row['verdict']}  {row.get('why') or ''}  ALTO words, thin: the same "
+    head = caption(body.shape[1], f"{page}  {row.get('verdict') or ''}  {row.get('why') or row.get('shown') or ''}  ALTO words, thin: the same "
                                   f"(grey: unsure, WC < {WORD_CONF}, not counted); thick: moved (orange), no counterpart (red)")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    cv2.imwrite(path, np.vstack([head, body]))
+    cv2.imwrite(path, stack([head, body], max(head.shape[1], body.shape[1])))  # the caption may be the wider
 
 
 def page_cell(folder, page):
@@ -538,7 +562,9 @@ MEASURE_COLS = {
             ('outputs_mismatch_new_ratio', 'outputs disagree, new (of lines)'),
             ('outputs_mismatch_base_ratio', 'outputs disagree, base (of lines)'),
             ('ann_text_change_ratio', 'annotated: text change (of ref chars)'),
-            ('cer_base', 'CER base'), ('cer_new', 'CER new'), ('cer_change', 'CER change')],
+            ('cer_base', 'CER base'), ('cer_new', 'CER new'), ('cer_change', 'CER change'),
+            ('cer_modern_base', 'modernized CER base'), ('cer_modern_new', 'modernized CER new'),
+            ('cer_modern_change', 'modernized CER change')],
     'DECODER': [('text_change_ratio', 'text change (of base chars)'),
                 ('text_change_c0_ratio', 'text change, lines with logits'),
                 ('text_change_c50_ratio', 'text change, chars conf >= 0.5'),
@@ -551,7 +577,8 @@ MEASURE_COLS = {
                 ('outputs_mismatch_new_ratio', 'outputs disagree, new (of lines)'),
                 ('outputs_mismatch_base_ratio', 'outputs disagree, base (of lines)'),
                 ('ann_text_change_ratio', 'annotated: text change (of ref chars)'), ('cer_base', 'CER base'),
-                ('cer_new', 'CER new'), ('cer_change', 'CER change')],
+                ('cer_new', 'CER new'), ('cer_change', 'CER change'), ('cer_modern_base', 'modernized CER base'),
+                ('cer_modern_new', 'modernized CER new'), ('cer_modern_change', 'modernized CER change')],
 }
 
 # The order of the columns of a unit's pages.tsv and page_lists.tsv (columns not named follow in their own order)
@@ -564,7 +591,8 @@ STAGE_COLS = {
             'frames_changed_ratio', 'logits_length_changed_ratio', 'logits_charset_changed_ratio',
             'alto_words_f1', 'alto_words_precision', 'alto_words_recall', 'alto_words_fn', 'alto_words_moved',
             'alto_words_fp', 'outputs_mismatch_new_ratio', 'outputs_mismatch_base_ratio',
-            'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change'),
+            'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change', 'cer_modern_base', 'cer_modern_new',
+            'cer_modern_change'),
 }
 STAGE_COLS['DECODER'] = STAGE_COLS['OCR']
 

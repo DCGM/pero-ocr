@@ -4,7 +4,7 @@ import os
 
 import numpy as np
 
-from common import PANEL_HEIGHT, caption, fmt, page_image
+from common import PANEL_HEIGHT, caption, fmt, page_image, stack
 
 STAGES = ('LAYOUT_PARSER',)
 
@@ -31,6 +31,12 @@ HEAVY_PAGE_LIMITS = {
 # Added up over pages as the largest, not summed
 SUM_MAX = {'regions_hausdorff_max_rel', 'lines_drift_max_rel', 'lines_hausdorff_max_rel', 'lines_height_max_rel'}
 INFER_DROP = set()  # infer.py's per page differences not written
+
+# Comparing two different engines (see consistency.py, --base-unit): the measures that compare an engine's internals,
+# meaningless between two engines, left out (none); the measures that rank the pages shown, worst first, each
+# (measure, lower is worse): a page is shown for a measure when it differs at all (F1 below 1)
+ENGINE_INTERNAL = {'LAYOUT_PARSER': set()}
+SHOW_BY = {'LAYOUT_PARSER': [('lines_f1', True), ('regions_f1', True)]}
 
 
 # Reading the layout
@@ -256,8 +262,8 @@ class Unit:
         sums, drawn = compare_layout_page(self.base, self.new, page)
         return sums, drawn, {}
 
-    def write_page_files(self, folder, row, drawn, heavy_measures):
-        """What differs on a WARN or HEAVY page: its image."""
+    def write_page_files(self, folder, row, drawn, reasons):
+        """What differs on a page shown (reasons: the measures it is shown for): its image."""
         draw_layout(os.path.join(folder, DIFFER, row['page']) + '.png', row['page'], drawn, self.dataset, row)
 
 
@@ -301,10 +307,10 @@ def draw_layout(path, page, drawn, dataset, row):
         panels.append(np.vstack([caption(canvas.shape[1], label), canvas]))
     gap = np.full((panels[0].shape[0], 12, 3), 255, np.uint8)
     body = np.hstack([panels[0], gap, panels[1]])
-    head = caption(body.shape[1], f"{page}  {row['verdict']}  {row.get('why') or ''}  thin: the same; thick: moved "
+    head = caption(body.shape[1], f"{page}  {row.get('verdict') or ''}  {row.get('why') or row.get('shown') or ''}  thin: the same; thick: moved "
                                   "(orange), no counterpart (red); regions purple when not the same")
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    cv2.imwrite(path, np.vstack([head, body]))
+    cv2.imwrite(path, stack([head, body], max(head.shape[1], body.shape[1])))  # the caption may be the wider
 
 
 def page_cell(folder, page):

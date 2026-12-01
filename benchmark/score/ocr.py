@@ -16,18 +16,9 @@ import Levenshtein
 
 from common import table
 from records import held_pages, line_key, read_page
-from references import clean, list_pages
+from references import clean, list_pages, modernize
 
 STAGES = ('OCR', 'DECODER')
-
-MODERN = [(v + 'ͤ', u) for v, u in zip('AEIOUaeiou', 'ÄËÏÖÜäëïöü')] + [('ſ', 's')]
-
-
-def modernize(text):
-    """The modern German rules of the training data's modern_german test sets."""
-    for old, new in MODERN:
-        text = text.replace(old, new)
-    return text
 
 
 def score(records, lists, out):

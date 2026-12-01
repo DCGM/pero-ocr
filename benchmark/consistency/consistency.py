@@ -5,6 +5,8 @@
     python benchmark/consistency/consistency.py --base <commit> --new <commit>
     python benchmark/consistency/consistency.py --base <commit> --new ~/bench/try1  # a free run (infer.py --out)
     python benchmark/consistency/consistency.py --base <commit> --expected 'DECODER/*'   # a deliberate change of the decoders
+    python benchmark/consistency/consistency.py --base-unit <records>/<benchmark>/OCR/<a> --new-unit <...>/OCR/<b> \
+        --out <folder>                                                             # two units, e.g. two networks
 
 --base and --new are a commit with records in $PERO_INFERENCE, or the folder of a free run. Only the records are read
 (never score/); the benchmark data, when given (--data, PERO_TEST_DATA), only for detail: its page lists, to say on which
@@ -50,7 +52,7 @@ For every benchmark both hold and every unit both hold, on the pages both units 
                     mismatch in new fails).
                     On the annotated lines (the lines of the test lists) separately: their text change (over the
                     reference characters; a line one side did not output counts as empty) and the CER of either side
-                    against the references (as score.py computes it), with its change. The logits are compared only on
+                    against the references (as score.py computes it, also modernized), with its change. The logits are compared only on
                     the lines whose text is the same (a transformer's logits follow its decoded text)
     all             every numeric column of infer.py's pages.tsv (seconds, peak GPU memory, lines, characters, ...;
                     not the layout's input sizes) as |new - base| per page, summed per page list (peak GPU memory: the
@@ -97,6 +99,13 @@ Writes <new records>/<benchmark>/consistency/<base>/, laid out like the records:
     The comparison goes down to pages, never to lines across a unit: to look closer, compare the two pages directly.
     The folder is written again completely on every run.
 Exit code 1 when a unit fails (not EXPECTED), 0 otherwise.
+
+Two units (--base-unit, --new-unit, of one stage and benchmark; e.g. two networks run in one registry) are compared
+into --out, laid out as a unit's folder above, plus run.json. Units of the same engine are judged as usual. Two
+different engines are not judged (the tolerances are the noise of one engine under other code): no verdicts, without
+the measures of an engine's internals (each stage's ENGINE_INTERNAL), and what differs is written for the
+--pages-to-show pages that differ most by each of the stage's SHOW_BY measures (pages.tsv: shown), with the annotated
+pages whose CER got worse and better most (benchmark/README.md, "Comparing two engines").
 """
 import argparse
 import csv
@@ -238,11 +247,27 @@ def resources(pages, base_rows, new_rows):
 
 # A unit
 
-def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None):
+def shown_pages(rows, show_by, n):
+    """{page: the measures it is shown for} of two different engines (no verdicts): for each (measure, lower is worse)
+    of show_by the n pages that differ most by it, of those that differ at all by it (lower is worse: below 1, an F1;
+    otherwise above 0)."""
+    out = defaultdict(set)
+    for key, low in show_by:
+        vals = [(float(r[key]), r['page']) for r in rows if r.get(key) not in (None, '')]
+        vals = [(v, p) for v, p in vals if (v < 1 if low else v > 0)]
+        for v, p in sorted(vals, key=lambda x: (x[0] if low else -x[0], x[1]))[:n]:
+            out[p].add(key)
+    return out
+
+
+def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None, judged=True, show=20):
     """The rows of a unit: per page list and per page; with folder, what differs on its WARN and HEAVY pages (the
-    stage's module writes it)."""
+    stage's module writes it). Not judged (two different engines, --base-unit): no verdicts, without the measures of
+    an engine's internals (the stage's ENGINE_INTERNAL), and what differs on the <show> pages that differ most by each
+    of the stage's SHOW_BY measures, in a column shown."""
     stage = uid.split('/')[0]
     mod = MODULES[stage]
+    internal = set() if judged else mod.ENGINE_INTERNAL[stage]
     sum_max = mod.SUM_MAX | INFER_SUM_MAX
     base_rows, new_rows = pages_tsv(base), pages_tsv(new)
     unit = mod.Unit(uid, base, new, base_rows, new_rows, dataset, refs)
@@ -272,22 +297,30 @@ def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None):
                 add(total, ann[p][name], sum_max)
         row = dict(dict(unit=uid, page_list=name, pages=len(sel)), **rounded(total))
         row.update(mod.measures(total), **resources(sel, base_rows, new_rows))
-        row['verdict'], row['why'] = judge(row, TOLERANCES[stage], mod.LOWER_IS_WORSE, can_fail=name == ALL)
-        list_rows.append(row)
-    pages_out, heavy_of = [], {}
+        if judged:
+            row['verdict'], row['why'] = judge(row, TOLERANCES[stage], mod.LOWER_IS_WORSE, can_fail=name == ALL)
+        list_rows.append({k: v for k, v in row.items() if k not in internal})
+    pages_out, reasons = [], {}
     for p, sums in page_rows:
         sums = dict(sums, **ann.get(p, {}).get(ALL, {}))
         row = dict(dict(unit=uid, page=p), **rounded(sums))
         row.update(mod.measures(sums))
-        row['verdict'], row['why'] = judge(row, TOLERANCES[stage], mod.LOWER_IS_WORSE, can_fail=False)
-        heavy_of[p] = heavy(row, HEAVY_PAGE_LIMITS[stage], mod.LOWER_IS_WORSE)
-        if heavy_of[p]:
-            row['verdict'] = HEAVY
-        pages_out.append(row)
+        if judged:
+            row['verdict'], row['why'] = judge(row, TOLERANCES[stage], mod.LOWER_IS_WORSE, can_fail=False)
+            heavy_measures = heavy(row, HEAVY_PAGE_LIMITS[stage], mod.LOWER_IS_WORSE)
+            if heavy_measures:
+                row['verdict'] = HEAVY
+            if row['verdict'] in (WARN, HEAVY):
+                reasons[p] = set(row['why'].split()) | set(heavy_measures)
+        pages_out.append({k: v for k, v in row.items() if k not in internal})
+    if not judged:
+        reasons = shown_pages(pages_out, mod.SHOW_BY[stage], show)
+        for r in pages_out:
+            r['shown'] = ' '.join(k for k, _ in mod.SHOW_BY[stage] if k in reasons.get(r['page'], ()))
     if folder:
         for r in pages_out:
-            if r['verdict'] in (WARN, HEAVY) and drawn.get(r['page']):
-                unit.write_page_files(folder, r, drawn[r['page']], heavy_of[r['page']])
+            if reasons.get(r['page']) and drawn.get(r['page']):
+                unit.write_page_files(folder, r, drawn[r['page']], reasons[r['page']])
     only = dict(pages_base_only=len(pa - pb), pages_new_only=len(pb - pa))
     return list_rows, pages_out, only, (unit.kind or '')
 
@@ -497,6 +530,111 @@ def write_unit(folder, row, list_rows, page_rows):
         f.write('\n'.join(L) + '\n')
 
 
+def write_comparison(folder, info, row, list_rows, page_rows, show):
+    """The folder of two different engines' units compared (--base-unit, not judged): report.md, page_lists.tsv,
+    pages.tsv (pages_that_differ*/ are written by compare_unit)."""
+    stage = info['stage']
+    mod = MODULES[stage]
+    internal = mod.ENGINE_INTERNAL[stage]
+    lists = [r for r in list_rows if r['page_list'] == ALL] + sorted(
+        [r for r in list_rows if r['page_list'] != ALL], key=lambda r: r['page_list'])
+    pages = sorted(page_rows, key=lambda r: (not r.get('shown'), *mod.severity(r), r['page']))
+    first = RESOURCE_COLS + tuple(k for k in mod.STAGE_COLS.get(stage, ()) if k not in internal)
+    write_tsv(os.path.join(folder, 'page_lists.tsv'), [{k: v for k, v in r.items() if k != 'unit'} for r in lists],
+              ('page_list', 'pages') + first)
+    write_tsv(os.path.join(folder, 'pages.tsv'), [{k: v for k, v in r.items() if k != 'unit'} for r in pages],
+              ('page', 'shown') + first)
+    cols = [(k, c) for k, c in mod.MEASURE_COLS[stage] if k not in internal]
+    res_cols = cols + [(k, c) for k, c in (('seconds_ratio', 'time new/base'), ('gpu_peak_mb_ratio', 'GPU mem new/base'))
+                       if row.get(k) is not None]
+    L = [f"# Comparison of two engines: {stage}", '',
+         f"- base: `{info['base_unit']}` (engine `{info['base_engine']}`)",
+         f"- new: `{info['new_unit']}` (engine `{info['new_engine']}`)",
+         f"- benchmark `{info['benchmark']}`; environment: "
+         + ('the same' if not info['environment_differences'] else
+            'differs (differences may come from it too): ' + '; '.join(info['environment_differences'])), '',
+         'Two different engines: their differences are measured, not judged (no verdicts); the measures of an '
+         'engine\'s internals are left out' + (f" ({', '.join(sorted(internal))})" if internal else '') + '. '
+         f"Pages compared: {row['pages']}"
+         + (f"; only in base {row['pages_base_only']}, only in new {row['pages_new_only']}"
+            if row['pages_base_only'] or row['pages_new_only'] else '') + '.', '']
+    if info.get('outputs_mismatch'):
+        L += ['**⚠ A unit\'s outputs disagree with its own records:** ' + ', '.join(info['outputs_mismatch']), '']
+    L += ['| ' + ' | '.join(c for _, c in res_cols) + ' |', '|' + '---|' * len(res_cols),
+          '| ' + ' | '.join(fmt(row.get(k)) for k, _ in res_cols) + ' |', '']
+    if len(lists) > 1:
+        L += ['## Page lists', '', '| page list | pages | ' + ' | '.join(c for _, c in cols) + ' |',
+              '|' + '---|' * (len(cols) + 2)]
+        L += [f"| {r['page_list']} | {r['pages']} | " + ' | '.join(fmt(r.get(k)) for k, _ in cols) + ' |' for r in lists]
+        L.append('')
+    cer = [r for r in page_rows if r.get('cer_change') not in (None, '') and r['cer_change'] != 0]
+    if cer:
+        for title, sel in (('worse', sorted([r for r in cer if r['cer_change'] > 0], key=lambda r: -r['cer_change'])),
+                           ('better', sorted([r for r in cer if r['cer_change'] < 0], key=lambda r: r['cer_change']))):
+            if not sel:
+                continue
+            L += [f'## Annotated pages where the CER got {title} most', '',
+                  '| page | CER base | CER new | CER change | modernized CER base | modernized CER new | '
+                  'modernized CER change | annotated: text change |', '|---|---|---|---|---|---|---|---|']
+            L += [f"| {mod.page_cell(folder, r['page'])} | {fmt(r.get('cer_base'))} | {fmt(r.get('cer_new'))} | "
+                  f"{fmt(r['cer_change'])} | {fmt(r.get('cer_modern_base'))} | {fmt(r.get('cer_modern_new'))} | "
+                  f"{fmt(r.get('cer_modern_change'))} | {fmt(r.get('ann_text_change_ratio'))} |" for r in sel[:show]]
+            L.append('')
+    shown = [r for r in pages if r.get('shown')]
+    if shown:
+        by = ', '.join(k for k, _ in mod.SHOW_BY[stage])
+        L += ['## Pages that differ most', '',
+              f'The {show} pages that differ most by each of {by} (of those that differ at all), with what differs on '
+              f'them; shown: the measures they are among the most different by.', '',
+              '| shown | page | ' + ' | '.join(c for _, c in cols) + ' |', '|' + '---|' * (len(cols) + 2)]
+        L += [f"| {r['shown']} | {mod.page_cell(folder, r['page'])} | " + ' | '.join(fmt(r.get(k)) for k, _ in cols)
+              + ' |' for r in shown]
+        L.append('')
+    with open(os.path.join(folder, 'report.md'), 'w') as f:
+        f.write('\n'.join(L) + '\n')
+
+
+def compare_pair(base, new, out, data, show):
+    """Two units of one stage (--base-unit, --new-unit), e.g. two networks inferred in one run, into the folder out:
+    judged as usual when they ran the same engine, otherwise their differences only (write_comparison)."""
+    base, new = (os.path.normpath(os.path.abspath(f)) for f in (base, new))
+    for f in (base, new):
+        if not os.path.isfile(os.path.join(f, 'engine.json')):
+            sys.exit(f'{f}: not a complete unit (no engine.json)')
+    stage = os.path.basename(os.path.dirname(base))
+    if stage not in STAGES or os.path.basename(os.path.dirname(new)) != stage:
+        sys.exit(f'--base-unit and --new-unit must be units of one stage ({", ".join(STAGES)}): <records>/<benchmark>/'
+                 f'<STAGE>/<unit>')
+    benchmark = os.path.basename(os.path.dirname(os.path.dirname(base)))
+    if os.path.basename(os.path.dirname(os.path.dirname(new))) != benchmark:
+        sys.exit('--base-unit and --new-unit are of different benchmarks')
+    dataset = os.path.join(data, benchmark) if data else None
+    ea, eb = (read_json(os.path.join(f, 'engine.json')) for f in (base, new))
+    judged = (ea.get('files'), ea.get('config')) == (eb.get('files'), eb.get('config'))
+    if os.path.isdir(out):
+        import shutil
+        shutil.rmtree(out)  # derived from the records: written again completely
+    os.makedirs(out)
+    uid = f'{stage}/{os.path.basename(new)}'
+    lr, pr, only, kind = compare_unit(uid, base, new, page_lists(dataset), annotated(dataset), dataset, out,
+                                      judged=judged, show=show)
+    total = next(r for r in lr if r['page_list'] == ALL)
+    row = dict(total, stage=stage, unit=os.path.basename(new), engine_changed=not judged, logits=kind, **only)
+    envs = [read_json(os.path.join(os.path.dirname(os.path.dirname(f)), 'environment.json')) for f in (base, new)]
+    info = dict(stage=stage, benchmark=benchmark, base_unit=base, new_unit=new, base_engine=ea.get('engine'),
+                new_engine=eb.get('engine'), judged=judged, environment_differences=env_diff(*envs),
+                outputs_mismatch=[side for side in ('base', 'new') if total.get(f'outputs_mismatch_{side}_ratio')],
+                show=show, tolerances=TOLERANCES[stage] if judged else None)
+    with open(os.path.join(out, 'run.json'), 'w') as f:
+        json.dump(info, f, indent=1)
+    if judged:
+        write_unit(out, row, lr, pr)
+    else:
+        write_comparison(out, info, row, lr, pr, show)
+    print(os.path.join(out, 'report.md'))
+    return row.get('verdict')
+
+
 def write_report(path, info, unit_rows):
     L = [f"# Consistency: {info['benchmark']}, {info['new']} against {info['base']}", '',
          f"Verdict: **{overall(unit_rows)}** ({', '.join(f'{v} {n}' for v, n in counts(unit_rows))}).", '',
@@ -574,14 +712,28 @@ def write_summary(path, info, unit_rows):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--base', required=True, help='a commit with records in --results, or a free run\'s folder')
+    p.add_argument('--base', help='a commit with records in --results, or a free run\'s folder')
     p.add_argument('--new', help='the same (default: the current commit)')
     p.add_argument('--results', default=os.environ.get('PERO_INFERENCE'))
     p.add_argument('--data', default=os.environ.get('PERO_TEST_DATA'), help='the benchmarks, optional: only their page lists and test lists, for detail')
     p.add_argument('--benchmarks', nargs='*', help='only these benchmarks')
     p.add_argument('--expected', nargs='*', default=[],
                    help='units whose failure is a deliberate change: a unit name, a stage, or a glob over <STAGE>/<unit>')
+    p.add_argument('--base-unit', help='instead of --base: one unit, <records>/<benchmark>/<STAGE>/<unit>, to compare with '
+                                        '--new-unit (e.g. two networks of one run), into --out')
+    p.add_argument('--new-unit', help='the unit compared with --base-unit, of the same stage and benchmark')
+    p.add_argument('--out', help='with --base-unit: the folder the comparison is written to')
+    p.add_argument('--pages-to-show', type=int, default=20,
+                   help='two different engines: the pages that differ most by each measure of the stage shown, with '
+                        'what differs on them (default 20)')
     args = p.parse_args()
+    if args.base_unit or args.new_unit or args.out:
+        if not (args.base_unit and args.new_unit and args.out) or args.base or args.new:
+            sys.exit('--base-unit, --new-unit and --out go together, without --base and --new')
+        verdict = compare_pair(args.base_unit, args.new_unit, args.out, args.data, args.pages_to_show)
+        sys.exit(1 if verdict == FAIL else 0)
+    if not args.base:
+        sys.exit('--base is required (or --base-unit, --new-unit and --out)')
     new = args.new or subprocess.run(['git', '-C', REPO, 'rev-parse', 'HEAD'], check=True, capture_output=True,
                                      text=True).stdout.strip()
     base_root, base_label = records_root(args.base, args.results)
