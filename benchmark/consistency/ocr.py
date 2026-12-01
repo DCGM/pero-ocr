@@ -2,7 +2,6 @@
 limits, report columns and the files of the pages that differ."""
 import os
 import pickle
-import re
 
 import numpy as np
 import Levenshtein
