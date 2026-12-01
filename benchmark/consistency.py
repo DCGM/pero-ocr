@@ -28,15 +28,17 @@ For every benchmark both hold and every unit both hold, on the pages both units 
                     those that differ in any byte, those that drifted (more than CROP_PIXEL_SHARE of their pixels
                     differ by more than CROP_DRIFT_LEVELS grey levels: can influence OCR, judged) and those that
                     changed visibly (by more than CROP_VISIBLE_LEVELS: a person can tell, HEAVY on a page); a pair of
-                    another size is compared where both have pixels (top-left corners aligned), the pixels of one
-                    only count as changed; of each page the largest share of such pixels in a pair
+                    another size (its share reported per dimension: height, width) is compared where both have pixels
+                    (top-left corners aligned), the pixels of one only count as changed; of each page the largest
+                    share of such pixels in a pair
     OCR, DECODER    text change: the edit distance between the texts of the lines both output, over the characters of
                     the base (a CER between the commits, the text as the engine wrote it); lines lost (output by
                     base only) and added (by new only), matched by line id, as a share of the base's lines; of the
                     lines with the same text, those whose confidence changed by more than CONF_CHANGE (as a share of
                     them) and the largest change; for OCR the logit frames (steps) whose probabilities changed by more
                     than FRAME_CHANGE (total variation), as a share of the frames (the full logits, or the sparse ones
-                    where only they are), and the lines whose number of frames changed (not compared); on the
+                    where only they are), and the lines whose logits changed their length (frames, steps) or their
+                    charset (symbols), as a share of those lines (not compared); on the
                     lines with logits, the text change counted only on characters as confident as each of
                     CONF_LEVELS on both sides (0: all of them).
                     On the annotated lines (the lines of the test lists) separately: their text change (over the
@@ -138,6 +140,9 @@ TOLERANCES = {
         'ann_text_change_ratio': (0.005, 0.01),    # the same on the annotated lines / reference characters
         'lost_added_lines_ratio': (0.0, 0.01),     # lines output by one side only / base lines: any one warns
         'frames_changed_ratio': (0.005, None),     # logit frames changed (see FRAME_CHANGE) / frames, same-text lines
+        # the CER on the annotated lines got worse (new - base; an improvement never warns): the text measures warn on
+        # any change, this one on a harmful one; a change of libraries moves the CER by a fraction of the limit
+        'cer_change': (0.001, None),
     },
 }
 # DECODER: as OCR, without the logits (it writes none)
@@ -486,7 +491,7 @@ def compare_crops_page(page, base_rows, new_rows, base_txn, new_txn):
     import cv2
     a = base_rows.get(page, {})
     # summed over pages for the ratios (leading _: not written)
-    sums = dict(base_lines=int(a.get('lines') or 0), _crops_lost_added=0, crop_pairs=0, _crops_differing=0,
+    sums = dict(base_lines=int(a.get('lines') or 0), _crops_lost_added=0, crop_pairs=0, _crops_height_changed=0, _crops_width_changed=0, _crops_differing=0,
                 _crops_drifted=0, _crops_visible=0, crop_drift_max=0.0, crop_visible_max=0.0)
     drawn = []  # the drifted pairs and the lost and added crops, for the page's image
     if base_txn is None or new_txn is None:
@@ -515,6 +520,8 @@ def compare_crops_page(page, base_rows, new_rows, base_txn, new_txn):
             continue
         ia = cv2.imdecode(np.frombuffer(pa, np.uint8), cv2.IMREAD_UNCHANGED)
         ib = cv2.imdecode(np.frombuffer(pb, np.uint8), cv2.IMREAD_UNCHANGED)
+        sums['_crops_height_changed'] += ia.shape[0] != ib.shape[0]
+        sums['_crops_width_changed'] += ia.shape[1] != ib.shape[1]
         d = crop_diff(ia, ib)
         if d.any():
             count(k, 'differs' if ia.shape == ib.shape else 'resized', float((d > CROP_DRIFT_LEVELS).mean()),
@@ -561,7 +568,7 @@ class _Unpickler(pickle.Unpickler):
 
 
 def load_logits(folder, kind, page):
-    """({line id: its logits}, {line id: its alphabet}) of a page's stored logits."""
+    """({line id: its logits}, {line id: its charset}) of a page's stored logits."""
     path = os.path.join(folder, kind, page + '.logits')
     if not os.path.isfile(path):
         return {}, {}
@@ -670,7 +677,11 @@ def compare_text_page(base, new, page, kind, refs):
         (la, ca), (lb, cb) = load_logits(base, kind, page), load_logits(new, kind, page)
         same = [i for i in la.keys() & lb.keys() if i in a and i in b and a[i][0] == b[i][0]]
         changes = [frame_changes(la[i], lb[i]) for i in same]
-        sums['logits_shape_changed'] = sum(c is None for c in changes)
+        # the lines whose logits have another shape, per dimension (not compared): their length (frames, steps) and
+        # their charset (symbols)
+        sums['_logits_lines'] = len(same)
+        sums['_logits_length_changed'] = sum(la[i].shape[0] != lb[i].shape[0] for i in same)
+        sums['_logits_charset_changed'] = sum(la[i].shape[1] != lb[i].shape[1] for i in same)
         changes = [c for c in changes if c is not None]
         sums['_frames'] = sum(len(c) for c in changes)
         sums['_frames_changed'] = sum(int((c > FRAME_CHANGE).sum()) for c in changes)
@@ -747,6 +758,9 @@ def measures(stage, t):
                 out[k] = ratio(t[f'_{k}_edits'], t[f'_{k}_chars'])
         if t.get('_text_change_c90_ratio_chars') is not None:  # the size of the page for its HEAVY limit
             out['chars_c90'] = t['_text_change_c90_ratio_chars']
+        if t.get('_logits_lines'):
+            out['logits_length_changed_ratio'] = ratio(t['_logits_length_changed'], t['_logits_lines'])
+            out['logits_charset_changed_ratio'] = ratio(t['_logits_charset_changed'], t['_logits_lines'])
         if t.get('_frames'):
             out['frames_changed_ratio'] = round(t['_frames_changed'] / t['_frames'], 6)
         if t.get('ann_lines'):
@@ -775,7 +789,9 @@ def measures(stage, t):
     return dict(lost_added_crops_ratio=ratio(t.get('_crops_lost_added', 0), t.get('base_lines', 0)),
                 crops_differing_ratio=ratio(t.get('_crops_differing', 0), pairs),
                 crops_drifted_ratio=ratio(t.get('_crops_drifted', 0), pairs),
-                crops_visible_ratio=ratio(t.get('_crops_visible', 0), pairs))
+                crops_visible_ratio=ratio(t.get('_crops_visible', 0), pairs),
+                crops_height_changed_ratio=ratio(t.get('_crops_height_changed', 0), pairs),
+                crops_width_changed_ratio=ratio(t.get('_crops_width_changed', 0), pairs))
 
 
 def resources(pages, base_rows, new_rows):
@@ -1188,6 +1204,8 @@ MEASURE_COLS = {
     'OCR': [('text_change_ratio', 'text change (of base chars)'), ('lines_changed_ratio', 'lines changed (of base lines)'),
             ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
             ('frames_changed_ratio', 'logit frames changed (same text)'),
+            ('logits_length_changed_ratio', 'logits length changed (same text)'),
+            ('logits_charset_changed_ratio', 'logits charset changed (same text)'),
             ('text_change_c0_ratio', 'text change, lines with logits'),
             ('text_change_c50_ratio', 'text change, chars conf >= 0.5'),
             ('text_change_c80_ratio', 'text change, chars conf >= 0.8'),
@@ -1206,6 +1224,8 @@ MEASURE_COLS = {
                       ('lines_base_covered', 'lines: base covered'), ('lines_new_covered', 'lines: new covered'),
                       ('lines_region_changed', 'lines in another region')],
     'LINE_CROPPER': [('lost_added_crops_ratio', 'lost+added crops (of base lines)'),
+                     ('crops_height_changed_ratio', 'crops of another height (of pairs)'),
+                     ('crops_width_changed_ratio', 'crops of another width (of pairs)'),
                      ('crops_differing_ratio', 'crops differing (of pairs)'),
                      ('crops_drifted_ratio', 'crops drifted (of pairs)'),
                      ('crops_visible_ratio', 'crops visibly changed (of pairs)'),
@@ -1223,10 +1243,12 @@ STAGE_COLS = {
                       'lines_f1', 'lines_precision', 'lines_recall', 'lines_fn', 'lines_moved', 'lines_fp', 'base_lines',
                       'lines_base_covered', 'lines_new_covered', 'lines_drift_max_rel', 'lines_hausdorff_max_rel',
                       'lines_height_max_rel', 'lines_region_changed'),
-    'LINE_CROPPER': ('base_lines', 'lost_added_crops_ratio', 'crop_pairs', 'crops_differing_ratio', 'crops_drifted_ratio',
+    'LINE_CROPPER': ('base_lines', 'lost_added_crops_ratio', 'crop_pairs', 'crops_height_changed_ratio', 'crops_width_changed_ratio',
+                     'crops_differing_ratio', 'crops_drifted_ratio',
                      'crops_visible_ratio', 'crop_drift_max', 'crop_visible_max'),
     'OCR': ('base_lines', 'text_change_ratio', 'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
-            'conf_changed_ratio', 'conf_change_max', 'frames_changed_ratio', 'logits_shape_changed',
+            'conf_changed_ratio', 'conf_change_max', 'frames_changed_ratio', 'logits_length_changed_ratio',
+            'logits_charset_changed_ratio',
             'text_change_c0_ratio', 'text_change_c50_ratio', 'text_change_c80_ratio', 'text_change_c90_ratio',
             'chars_c90', 'conf_lines_failed',
             'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change'),
