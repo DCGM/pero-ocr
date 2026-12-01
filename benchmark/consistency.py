@@ -646,7 +646,7 @@ def compare_annotated(a, b, refs):
     return out
 
 
-def compare_text_page(base, new, page, kind, refs):
+def compare_text_page(base, new, page, kind, refs, logits_dirs=None):
     a = {i: (t, c) for i, t, c in read_page(base, page)}
     b = {i: (t, c) for i, t, c in read_page(new, page)}
     sums = dict(base_lines=len(a), new_lines=len(b), lines_lost=0, lines_added=0, _lines_changed=0, base_chars=0,
@@ -671,7 +671,11 @@ def compare_text_page(base, new, page, kind, refs):
     # every line of the page (base order, then the new ones), aligned: its two files; none when no text differs
     aligned = [(i, (a.get(i) or ('',))[0], (b.get(i) or ('',))[0]) for i in list(a) + [i for i in b if i not in a]]
     differ = aligned if any(ta != tb for _, ta, tb in aligned) else []
-    if kind:
+    if kind and logits_dirs:
+        # a decoder: the logits of its OCR run (it writes none of its own) behind the text it decoded from them; only
+        # the text change by the confidence of the characters
+        (la, ca), (lb, cb) = (load_logits(d, kind, page) for d in logits_dirs)
+    elif kind:
         # only lines with the same text: a transformer's logits follow its decoded text, and where the text changed
         # the text measures already tell
         (la, ca), (lb, cb) = load_logits(base, kind, page), load_logits(new, kind, page)
@@ -685,6 +689,7 @@ def compare_text_page(base, new, page, kind, refs):
         changes = [c for c in changes if c is not None]
         sums['_frames'] = sum(len(c) for c in changes)
         sums['_frames_changed'] = sum(int((c > FRAME_CHANGE).sum()) for c in changes)
+    if kind:
         # the text change by the confidence of the characters, on every line both output with logits on both sides
         sums['conf_lines_failed'] = 0
         for i in la.keys() & lb.keys():
@@ -833,13 +838,19 @@ def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None):
         envs = [lmdb.open(os.path.join(f, CROPS), readonly=True, lock=False, subdir=True)
                 if os.path.isdir(os.path.join(f, CROPS)) else None for f in (base, new)]
         txns = tuple(e.begin() if e is not None else None for e in envs)
+    logits_dirs = None
     if stage == 'OCR':
         kind = logits_folder(base, new)
+    elif stage == 'DECODER':
+        # DECODER/<lm>@<ocr>@<cropper> decodes the logits of OCR/<ocr>@<cropper> of the same records
+        logits_dirs = tuple(os.path.join(os.path.dirname(os.path.dirname(f)), 'OCR', uid.split('@', 1)[1])
+                            for f in (base, new))
+        kind = logits_folder(*logits_dirs)
 
     page_rows, ann, drawn = [], {}, {}
     for page in pages:
         if stage in ('OCR', 'DECODER'):
-            sums, drawn[page], ann[page] = compare_text_page(base, new, page, kind, refs.get(page))
+            sums, drawn[page], ann[page] = compare_text_page(base, new, page, kind, refs.get(page), logits_dirs)
         elif stage == 'LAYOUT_PARSER':
             sums, drawn[page] = compare_layout_page(base, new, page)
         else:
@@ -1201,18 +1212,25 @@ def compare_benchmark(name, base_rec, new_rec, base_label, new_label, dataset, e
 
 
 MEASURE_COLS = {
-    'OCR': [('text_change_ratio', 'text change (of base chars)'), ('lines_changed_ratio', 'lines changed (of base lines)'),
-            ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
-            ('frames_changed_ratio', 'logit frames changed (same text)'),
-            ('logits_length_changed_ratio', 'logits length changed (same text)'),
-            ('logits_charset_changed_ratio', 'logits charset changed (same text)'),
+    'OCR': [('text_change_ratio', 'text change (of base chars)'),
             ('text_change_c0_ratio', 'text change, lines with logits'),
             ('text_change_c50_ratio', 'text change, chars conf >= 0.5'),
             ('text_change_c80_ratio', 'text change, chars conf >= 0.8'),
             ('text_change_c90_ratio', 'text change, chars conf >= 0.9'),
+            ('lines_changed_ratio', 'lines changed (of base lines)'),
+            ('lost_added_lines_ratio', 'lost+added (of base lines)'),
+            ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
+            ('frames_changed_ratio', 'logit frames changed (same text)'),
+            ('logits_length_changed_ratio', 'logits length changed (same text)'),
+            ('logits_charset_changed_ratio', 'logits charset changed (same text)'),
             ('ann_text_change_ratio', 'annotated: text change (of ref chars)'),
             ('cer_base', 'CER base'), ('cer_new', 'CER new'), ('cer_change', 'CER change')],
-    'DECODER': [('text_change_ratio', 'text change (of base chars)'), ('lines_changed_ratio', 'lines changed (of base lines)'),
+    'DECODER': [('text_change_ratio', 'text change (of base chars)'),
+                ('text_change_c0_ratio', 'text change, lines with logits'),
+                ('text_change_c50_ratio', 'text change, chars conf >= 0.5'),
+                ('text_change_c80_ratio', 'text change, chars conf >= 0.8'),
+                ('text_change_c90_ratio', 'text change, chars conf >= 0.9'),
+                ('lines_changed_ratio', 'lines changed (of base lines)'),
                 ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
                 ('ann_text_change_ratio', 'annotated: text change (of ref chars)'), ('cer_base', 'CER base'),
                 ('cer_new', 'CER new'), ('cer_change', 'CER change')],
@@ -1246,11 +1264,12 @@ STAGE_COLS = {
     'LINE_CROPPER': ('base_lines', 'lost_added_crops_ratio', 'crop_pairs', 'crops_height_changed_ratio', 'crops_width_changed_ratio',
                      'crops_differing_ratio', 'crops_drifted_ratio',
                      'crops_visible_ratio', 'crop_drift_max', 'crop_visible_max'),
-    'OCR': ('base_lines', 'text_change_ratio', 'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
-            'conf_changed_ratio', 'conf_change_max', 'frames_changed_ratio', 'logits_length_changed_ratio',
-            'logits_charset_changed_ratio',
+    'OCR': ('base_lines', 'text_change_ratio',
             'text_change_c0_ratio', 'text_change_c50_ratio', 'text_change_c80_ratio', 'text_change_c90_ratio',
             'chars_c90', 'conf_lines_failed',
+            'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
+            'conf_changed_ratio', 'conf_change_max',
+            'frames_changed_ratio', 'logits_length_changed_ratio', 'logits_charset_changed_ratio',
             'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change'),
 }
 STAGE_COLS['DECODER'] = STAGE_COLS['OCR']
