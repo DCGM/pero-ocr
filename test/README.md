@@ -28,7 +28,7 @@ The basis environment (`requirements/lock.txt`) is one set of versions for Pytho
 | `io/` | PAGE XML / ALTO / logits: export, import (also from other tools), round trips, known bugs | CPU |
 | `io/consistency/` | the exporters still write the committed golden IO files, and the committed PAGE XML still reads back | CPU |
 | `unit/` | internals in isolation: algorithms and data structures with no config section of their own (decoder internals, hypotheses, confusion networks, confidences, alignments, the page data model `PageLayout`, `RegionLayout`, `TextLine`), mirroring the `pero_ocr` package | CPU |
-| GPU tier (`benchmark/`, not pytest) | real models on real pages: `infer.py` records what a commit produces, `consistency.py` compares the records with those of the target branch and fails on differences over its tolerances (`benchmark/README.md`) | GPU, the non-public benchmarks and models (maintainers, `pero-ocr-private`) |
+| GPU tier (`benchmark/`, not pytest) | real models on real pages: `infer.py` records what a commit produces, `consistency/consistency.py` compares the records with those of the target branch and fails on differences over its tolerances (`benchmark/README.md`) | GPU, the non-public benchmarks and models (maintainers, `pero-ocr-private`) |
 
 The tiers follow the call stack: `parse_folder.py` wraps `PageParser`, which runs the stages, which wrap the engines, which produce the `PageLayout` that `io` exports.
 

@@ -10,7 +10,7 @@ the engines to run on one benchmark.
 2. **Benchmark** (`score.py`) scores one commit's records against the test lists: CER per engine and test list (the
    layout is not scored: no reference layouts, `docs/benchmark.md`). Output: `<commit>/<benchmark>/score/`. For people who only care
    about the models.
-3. **Consistency** (`consistency.py --base <commit>`) compares the records of two commits, unit by unit, page by page
+3. **Consistency** (`consistency/consistency.py --base <commit>`) compares the records of two commits, unit by unit, page by page
    and line by line, and fails when they differ by more than fixed tolerances: the pero-ocr test of the GPU tier. It
    reads only the records (never `score/`), and of the benchmark its page lists and test lists when it has them, to say
    on which data a unit differs and to measure the annotated lines separately. Output: `<commit>/<benchmark>/consistency/<base>/`.
@@ -118,7 +118,7 @@ In the basis environment (`requirements/lock.txt`); GPU:
     python benchmark/infer.py --registry R.yaml --jobs 6   # everything of the registry not in the records yet
     python benchmark/infer.py --registry R.yaml --list     # the units and which are done
     python benchmark/score.py                              # score the records of the commit, every benchmark
-    python benchmark/consistency.py --base <commit>        # compare the records of the commit with <commit>'s
+    python benchmark/consistency/consistency.py --base <commit>   # compare the records of the commit with <commit>'s
 
 Adding an engine (or pages of a run) is adding it to a registry and running the same command; only what is missing
 runs. A unit whose engine was changed since (its files, e.g. a fixed model json) is not run again by itself: `--list`
@@ -269,9 +269,11 @@ See the docstring of `infer.py` for what each unit records.
 Consistency
 -----------
 
-`consistency.py --base <commit> [--new <commit>]` (each a commit with records in `$PERO_INFERENCE` or a free run's
-folder; `--new` defaults to the current commit) compares, for every benchmark and unit both records hold, the pages both
-units hold:
+`consistency/consistency.py --base <commit> [--new <commit>]` (each a commit with records in `$PERO_INFERENCE` or a
+free run's folder; `--new` defaults to the current commit) compares, for every benchmark and unit both records hold, the
+pages both units hold. The script runs the units, adds up and judges; what each stage compares, its measures and
+limits are in its own module next to it (`layout.py`, `cropper.py`, `ocr.py` for OCR and decoder), which share only
+the general parts in `common.py`:
 
 | stage | measures (new against base) |
 |---|---|
