@@ -36,8 +36,9 @@ For every benchmark both hold and every unit both hold, on the pages both units 
                     lines with the same text, those whose confidence changed by more than CONF_CHANGE (as a share of
                     them) and the largest change; for OCR the logit frames (steps) whose probabilities changed by more
                     than FRAME_CHANGE (total variation), as a share of the frames (the full logits, or the sparse ones
-                    where only they are), and the largest change; on the lines with logits, the text change counted
-                    only on characters as confident as each of CONF_LEVELS on both sides (0: all of them).
+                    where only they are), and the lines whose number of frames changed (not compared); on the
+                    lines with logits, the text change counted only on characters as confident as each of
+                    CONF_LEVELS on both sides (0: all of them).
                     On the annotated lines (the lines of the test lists) separately: their text change (over the
                     reference characters; a line one side did not output counts as empty) and the CER of either side
                     against the references (as score.py computes it), with its change. The logits are compared only on
@@ -51,7 +52,9 @@ page list: on the lines of the test list of the same name) and per unit and page
 measures against TOLERANCES (its why: those over their limits); only the row of all pages can fail, a page list or a
 page at most warns (on a small list one line of an unannotated region, or one line crossing a .tNN threshold, would
 be several per cent), and shows where a unit differs. A page past HEAVY_PAGE_LIMITS (e.g. a third of its lines moved;
-the total can dilute it) is HEAVY in pages.tsv, without changing the unit's verdict. A unit's verdict is the worst of its rows. A unit matching --expected (a unit
+the total can dilute it) is HEAVY in pages.tsv. A unit's verdict is that of its row of all pages: the page lists and
+pages show where it differs, without changing it (on a few pages one noisy line is several per cent). A unit matching
+--expected (a unit
 name, a stage, or a glob over <STAGE>/<unit>) that fails is EXPECTED instead: a deliberate change, still listed, not a
 failure. Units held by one side only, a changed engine (its files or config differ) and different environments are
 reported, not judged.
@@ -111,7 +114,8 @@ RANK = {PASS: 0, WARN: 1, HEAVY: 2, EXPECTED: 3, FAIL: 4}  # HEAVY: only a page 
 
 # Per stage: {measure: (warn above, fail above)}; None: not judged at that level; for the measures in LOWER_IS_WORSE:
 # warn below, fail below. Set from comparisons of the same commit in the lock environment and in newer libraries (the
-# same environment twice gives identical records).
+# same environment twice gives identical records). The warn limits are a few times above the noise of such a change, so
+# that a change of libraries alone does not warn; provisional: to be revisited as more are made.
 TOLERANCES = {
     # F1 of the lines (regions) that did not move (see PAIR_IOU); any line that moved warns. A change of libraries
     # moves no line (by a few px at most); one page with all its lines moved takes F1 below the fail limit
@@ -120,20 +124,20 @@ TOLERANCES = {
         'regions_f1': (1.0, 0.98),
     },
     # The cropper got the same layout: a crop cut by one side only means it failed or refused a line. A change of
-    # libraries loses or adds no crop and changes pairs of crops by a few grey levels
+    # libraries loses or adds no crop and changes a few per cent of the pairs by a few grey levels
     'LINE_CROPPER': {
         'lost_added_crops_ratio': (None, 0),   # crops cut by one side only / base lines
-        'crops_drifted_ratio': (0, None),      # pairs of crops that drifted (see CROP_DRIFT_LEVELS) / pairs
+        'crops_drifted_ratio': (0.05, None),   # pairs of crops that drifted (see CROP_DRIFT_LEVELS) / pairs
     },
-    # A change of libraries changes the text by a fraction of the fail limit, loses or adds a line now and then in the
+    # A change of libraries changes the text by a fraction of the warn limit, loses or adds a line now and then in the
     # .tNN units (a confidence crossing their threshold), and changes a fraction of a per cent of the CTC models' logit
     # frames; another Python with the same libraries gives the same text. A broken character set changes far more than
     # the fail limit
     'OCR': {
-        'text_change_ratio': (0.001, 0.01),        # edit distance / base characters
-        'ann_text_change_ratio': (0.001, 0.01),    # the same on the annotated lines / reference characters
-        'lost_added_lines_ratio': (0.0, 0.01),     # lines output by one side only / base lines
-        'frames_changed_ratio': (0, None),         # logit frames changed (see FRAME_CHANGE) / frames, same-text lines
+        'text_change_ratio': (0.005, 0.01),        # edit distance / base characters
+        'ann_text_change_ratio': (0.005, 0.01),    # the same on the annotated lines / reference characters
+        'lost_added_lines_ratio': (0.0, 0.01),     # lines output by one side only / base lines: any one warns
+        'frames_changed_ratio': (0.005, None),     # logit frames changed (see FRAME_CHANGE) / frames, same-text lines
     },
 }
 # DECODER: as OCR, without the logits (it writes none)
@@ -670,7 +674,6 @@ def compare_text_page(base, new, page, kind, refs):
         changes = [c for c in changes if c is not None]
         sums['_frames'] = sum(len(c) for c in changes)
         sums['_frames_changed'] = sum(int((c > FRAME_CHANGE).sum()) for c in changes)
-        sums['frame_change_max'] = max((float(c.max()) for c in changes if len(c)), default=0.0)
         # the text change by the confidence of the characters, on every line both output with logits on both sides
         sums['conf_lines_failed'] = 0
         for i in la.keys() & lb.keys():
@@ -689,7 +692,7 @@ def compare_text_page(base, new, page, kind, refs):
 # Adding up
 
 SUM_MAX = {'regions_hausdorff_max_rel', 'lines_drift_max_rel', 'lines_hausdorff_max_rel',
-           'lines_height_max_rel', 'conf_change_max', 'frame_change_max', 'crop_drift_max', 'crop_visible_max',
+           'lines_height_max_rel', 'conf_change_max', 'crop_drift_max', 'crop_visible_max',
            'gpu_peak_mb_diff'}
 
 
@@ -1151,12 +1154,12 @@ def compare_benchmark(name, base_rec, new_rec, base_label, new_label, dataset, e
         lr, pr, only, kind = compare_unit(uid, ub[uid], un[uid], lists, refs, dataset, os.path.join(out, uid))
         ea, eb = read_json(os.path.join(ub[uid], 'engine.json')), read_json(os.path.join(un[uid], 'engine.json'))
         engine_changed = (ea.get('files'), ea.get('config')) != (eb.get('files'), eb.get('config'))
-        verdict = max((r['verdict'] for r in lr), key=RANK.get, default=PASS)
-        # its why: the measures over their limits in the rows with the unit's verdict (no page names: summary.md is public)
-        why = sorted({k for r in lr if r['verdict'] == verdict for k in r['why'].split()})
+        # the unit's verdict and why: those of its row of all pages; a page list or a page shows where it differs, but
+        # on a few pages one noisy line is several per cent, so it does not change the unit's verdict
+        total = next(r for r in lr if r['page_list'] == ALL)
+        verdict, why = total['verdict'], total['why'].split()
         if verdict == FAIL and any(fnmatch.fnmatch(uid, p) or p in (stage, uid.split('/', 1)[1]) for p in expected):
             verdict = EXPECTED
-        total = next(r for r in lr if r['page_list'] == ALL)
         unit_rows.append(dict(total, stage=stage, unit=uid.split('/', 1)[1], verdict=verdict, why=' '.join(why),
                               engine_changed=engine_changed, logits=kind, **only))
         list_rows += lr
@@ -1223,7 +1226,7 @@ STAGE_COLS = {
     'LINE_CROPPER': ('base_lines', 'lost_added_crops_ratio', 'crop_pairs', 'crops_differing_ratio', 'crops_drifted_ratio',
                      'crops_visible_ratio', 'crop_drift_max', 'crop_visible_max'),
     'OCR': ('base_lines', 'text_change_ratio', 'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
-            'conf_changed_ratio', 'conf_change_max', 'frames_changed_ratio', 'frame_change_max', 'logits_shape_changed',
+            'conf_changed_ratio', 'conf_change_max', 'frames_changed_ratio', 'logits_shape_changed',
             'text_change_c0_ratio', 'text_change_c50_ratio', 'text_change_c80_ratio', 'text_change_c90_ratio',
             'chars_c90', 'conf_lines_failed',
             'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change'),
