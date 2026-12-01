@@ -6,7 +6,7 @@ import pickle
 import numpy as np
 import Levenshtein
 
-from common import ALL, PANEL_HEIGHT, add, caption, fmt, page_image, ratio, stack
+from common import ALL, PANEL_HEIGHT, add, caption, fmt, page_image, ratio, read_json, stack
 from records import held_pages, kept_outputs, read_page
 from references import clean, modernize
 
@@ -21,7 +21,7 @@ TOLERANCES = {
         'text_change_ratio': (0.005, 0.01),        # edit distance / base characters
         'ann_text_change_ratio': (0.005, 0.01),    # the same on the annotated lines / reference characters
         'lost_added_lines_ratio': (0.0, 0.01),     # lines output by one side only / base lines: any one warns
-        'frames_changed_ratio': (0.005, None),     # logit frames changed (see FRAME_CHANGE) / frames, same-text lines
+        'frames_changed_ratio': (0.005, None),     # logit frames changed (see FRAME_CHANGE) / frames compared
         # the CER on the annotated lines got worse (new - base; an improvement never warns): the text measures warn on
         # any change, this one on a harmful one; a change of libraries moves the CER by a fraction of the limit
         'cer_change': (0.001, None),
@@ -48,7 +48,7 @@ HEAVY_PAGE_LIMITS = {
         'text_change_ratio': (0.05, ('base_chars', 500)),
         'lost_added_lines_ratio': (0.05, ('base_lines', 20)),
         # 1 % of the characters both sides were sure of (confidence >= 0.9) changed, on a page with 250 of them (about
-        # 6 lines with logits): without the noise of uncertain places a much lower limit, far above a library change
+        # 6 lines with logits): without the noise of uncertain places a much lower limit, far above a change of libraries
         'text_change_c90_ratio': (0.01, ('chars_c90', 250)),
         # F1 of the ALTO words below 0.67: about a third of the page's words moved, as for the layout's lines
         'alto_words_f1': (0.67, ('base_lines', 10)),
@@ -61,7 +61,7 @@ SUM_MAX = {'conf_change_max'}
 INFER_DROP = set()  # infer.py's per page differences not written
 
 # Comparing two different engines (see consistency.py, --base-unit): the measures that compare an engine's internals
-# (its logits, its confidences of the same text), meaningless between two networks, left out; and those that rank the
+# (its logits, its confidences), meaningless between two networks, left out; and those that rank the
 # pages shown, worst first, each (measure, lower is worse): a page is shown for a measure when it differs at all (text
 # change and a worse CER, plain or modernized, above 0, ALTO words F1 below 1)
 ENGINE_INTERNAL = {
@@ -77,10 +77,12 @@ SHOW_BY = {stage: [('text_change_ratio', False), ('cer_change', False), ('cer_mo
 # cent of the frames by more, flips of the most likely character (blank and a letter one frame apart)
 FRAME_CHANGE = 0.1
 
-# A line's confidence (0 to 1) changed when by more than CONF_CHANGE, on lines with the same text (where the text
-# changed, the confidence follows it and the text measures tell): a change of libraries moves about a per cent of
-# them beyond it, almost all of them only a little. A line with a confidence on one side only changed by 1
+# A line's confidence (0 to 1) changed when by more than CONF_CHANGE, on every line both output (the same input: how
+# sure each side is of it, whatever text it read): a change of libraries moves about a per cent of the lines beyond it,
+# almost all of them only a little. A line with a confidence on one side only changed by 1
 CONF_CHANGE = 0.01
+
+TRANSFORMER = 'pytorch_ocr-transformer'  # the [OCR] METHOD of a transformer, in a unit's engine.json config
 
 # The text change counted only where both sides were sure of the characters, to set apart the noise of uncertain
 # places (a slightly different crop tipping a close call): per level, the edits whose characters all have at least that
@@ -311,7 +313,20 @@ def compare_annotated(a, b, refs):
 
 # A page
 
-def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=None):
+def compared_frames(ta, tb, na, nb, steps):
+    """How many of a line's first frames (steps) are compared: CTC (steps False), the frames both have (a frame is a
+    slice of the line image: frame i is the same piece of the crop on both sides, whatever text was read; a crop of
+    another width has frames of one side only, not compared); a transformer (steps True), its steps up to and with the
+    first character where the texts differ (step i predicts the i-th character from those before it: after the texts
+    part, the steps of both predict different characters), all of them when the texts are the same."""
+    n = min(na, nb)
+    if steps and ta != tb:
+        k = next((j for j, (x, y) in enumerate(zip(ta, tb)) if x != y), min(len(ta), len(tb)))
+        n = min(n, k + 1)
+    return n
+
+
+def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=None, steps=False):
     a = {i: (t, c) for i, t, c in read_page(base, page)}
     b = {i: (t, c) for i, t, c in read_page(new, page)}
     sums = dict(base_lines=len(a), new_lines=len(b), lines_lost=0, lines_added=0, _lines_changed=0, base_chars=0,
@@ -322,7 +337,7 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=Non
             continue
         (ta, ca), (tb, cb) = a[i], b[i]
         sums['base_chars'] += len(ta)
-        if ta == tb and (ca or cb):
+        if ca or cb:
             d = abs(float(ca) - float(cb)) if ca and cb else 1.0
             sums['_conf_lines'] += 1
             sums['_conf_changed'] += d > CONF_CHANGE
@@ -354,24 +369,30 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=Non
             sums[f'_outputs_mismatch_{side}'] = bad
     if kind and logits_dirs:
         # a decoder: the logits of its OCR run (it writes none of its own) behind the text it decoded from them; only
-        # the text change by the confidence of the characters
+        # the text change by the confidence of the characters (the logits are its OCR run's, compared there)
         (la, ca), (lb, cb) = (load_logits(d, kind, page) for d in logits_dirs)
     elif kind:
-        # only lines with the same text: a transformer's logits follow its decoded text, and where the text changed
-        # the text measures already tell
+        # every line both output, with logits on both sides: the same input, and what each side's signal says about it
         (la, ca), (lb, cb) = load_logits(base, kind, page), load_logits(new, kind, page)
-        same = [i for i in la.keys() & lb.keys() if i in a and i in b and a[i][0] == b[i][0]]
-        changes = [frame_changes(la[i], lb[i]) for i in same]
-        # the lines whose logits have another shape, per dimension (not compared): their length (frames, steps) and
-        # their charset (symbols)
-        sums['_logits_lines'] = len(same)
-        sums['_logits_length_changed'] = sum(la[i].shape[0] != lb[i].shape[0] for i in same)
-        # the charset: its characters and their order, on every line both output with logits on both sides (a swapped
-        # charset keeps its size)
         paired = [i for i in la.keys() & lb.keys() if i in a and i in b]
+        # the charset: its characters and their order (a swapped charset keeps its size); a line of another charset is
+        # not compared frame by frame
+        other = {i for i in paired if la[i].shape[1] != lb[i].shape[1] or list(ca.get(i) or []) != list(cb.get(i) or [])}
         sums['_charset_lines'] = len(paired)
-        sums['_logits_charset_changed'] = sum(la[i].shape[1] != lb[i].shape[1] or list(ca.get(i) or [])
-                                              != list(cb.get(i) or []) for i in paired)
+        sums['_logits_charset_changed'] = len(other)
+        # the frames (steps) compared (compared_frames): CTC the frames both have, a transformer its steps up to the
+        # first character the texts differ in; those of one side only are not compared, not counted as changed
+        changes = []
+        for i in paired:
+            if i in other:
+                continue
+            n = compared_frames(a[i][0], b[i][0], la[i].shape[0], lb[i].shape[0], steps)
+            changes.append(frame_changes(la[i][:n], lb[i][:n]))
+        # the lines whose logits changed their length (frames, steps; reported): CTC every line compared, a
+        # transformer those with the same text (with another text its steps are another number anyway)
+        length = [i for i in paired if i not in other and (not steps or a[i][0] == b[i][0])]
+        sums['_logits_lines'] = len(length)
+        sums['_logits_length_changed'] = sum(la[i].shape[0] != lb[i].shape[0] for i in length)
         changes = [c for c in changes if c is not None]
         sums['_frames'] = sum(len(c) for c in changes)
         sums['_frames_changed'] = sum(int((c > FRAME_CHANGE).sum()) for c in changes)
@@ -456,6 +477,10 @@ class Unit:
                                      for f in (base, new))
             self.kind = kept_by_all('logits', *self.logits_dirs)
 
+        # a transformer's logits are decoder steps, not slices of the line image (compared_frames)
+        self.steps = any(TRANSFORMER in (read_json(os.path.join(f, 'engine.json')).get('config') or '')
+                         for f in (base, new))
+
         def own(folder):
             return {name: kept_by_all(name, folder) for name in ('alto', 'page_xml')}
         self.outputs = dict(alto=kept_by_all('alto', base, new), base=own(base), new=own(new))
@@ -467,7 +492,7 @@ class Unit:
     def compare_page(self, page):
         """(sums, what to write, annotated sums per test list)."""
         return compare_text_page(self.base, self.new, page, self.kind, self.refs.get(page), self.logits_dirs,
-                                 self.outputs)
+                                 self.outputs, self.steps)
 
     def write_page_files(self, folder, row, drawn, reasons):
         """What differs on a page shown (reasons: the measures it is shown for: those it warns on or is HEAVY for, or
@@ -553,9 +578,9 @@ MEASURE_COLS = {
             ('text_change_c90_ratio', 'text change, chars conf >= 0.9'),
             ('lines_changed_ratio', 'lines changed (of base lines)'),
             ('lost_added_lines_ratio', 'lost+added (of base lines)'),
-            ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
-            ('frames_changed_ratio', 'logit frames changed (same text)'),
-            ('logits_length_changed_ratio', 'logits length changed (same text)'),
+            ('conf_changed_ratio', 'conf changed (of paired lines)'), ('conf_change_max', 'max conf change'),
+            ('frames_changed_ratio', 'logit frames changed (of compared)'),
+            ('logits_length_changed_ratio', 'logits length changed'),
             ('logits_charset_changed_ratio', 'logits charset changed (lines with logits)'),
             ('alto_words_f1', 'ALTO words F1'), ('alto_words_moved', 'ALTO words moved'),
             ('alto_words_fn', 'ALTO words FN'), ('alto_words_fp', 'ALTO words FP'),
@@ -571,7 +596,7 @@ MEASURE_COLS = {
                 ('text_change_c80_ratio', 'text change, chars conf >= 0.8'),
                 ('text_change_c90_ratio', 'text change, chars conf >= 0.9'),
                 ('lines_changed_ratio', 'lines changed (of base lines)'),
-                ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
+                ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (of paired lines)'), ('conf_change_max', 'max conf change'),
                 ('alto_words_f1', 'ALTO words F1'), ('alto_words_moved', 'ALTO words moved'),
                 ('alto_words_fn', 'ALTO words FN'), ('alto_words_fp', 'ALTO words FP'),
                 ('outputs_mismatch_new_ratio', 'outputs disagree, new (of lines)'),

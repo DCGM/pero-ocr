@@ -39,11 +39,15 @@ For every benchmark both hold and every unit both hold, on the pages both units 
     OCR, DECODER    text change: the edit distance between the texts of the lines both output, over the characters of
                     the base (a CER between the commits, the text as the engine wrote it); lines lost (output by
                     base only) and added (by new only), matched by line id, as a share of the base's lines; of the
-                    lines with the same text, those whose confidence changed by more than CONF_CHANGE (as a share of
-                    them) and the largest change; for OCR the logit frames (steps) whose probabilities changed by more
-                    than FRAME_CHANGE (total variation), as a share of the frames (the full logits, or the sparse ones
-                    where only they are), and the lines whose logits changed their length (frames, steps) or their
-                    charset (symbols), as a share of those lines (not compared); on the
+                    lines both output (the same input: what each side says about it, whatever text it read), those
+                    whose confidence changed by more than CONF_CHANGE (as a share of them) and the largest change; for
+                    OCR the logit frames (steps) whose probabilities changed by more than FRAME_CHANGE (total
+                    variation), as a share of the frames compared (the full logits, or the sparse ones where only
+                    they are): of a CTC model the frames both have (the same slices of the crop), of a transformer
+                    its steps up to the first character the texts differ in (after it the steps predict different
+                    characters); frames of one side only are not compared; the lines whose logits changed their
+                    length (frames; a transformer's steps on lines with the same text) or their charset (symbols; not
+                    compared frame by frame), as a share of those lines; on the
                     lines with logits, the text change counted only on characters as confident as each of
                     CONF_LEVELS on both sides (0: all of them). The outputs: the ALTO words of the lines both
                     output, compared as the layout's lines (paired by IoU; moved when the shifts of their start and
