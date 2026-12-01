@@ -40,7 +40,11 @@ For every benchmark both hold and every unit both hold, on the pages both units 
                     where only they are), and the lines whose logits changed their length (frames, steps) or their
                     charset (symbols), as a share of those lines (not compared); on the
                     lines with logits, the text change counted only on characters as confident as each of
-                    CONF_LEVELS on both sides (0: all of them).
+                    CONF_LEVELS on both sides (0: all of them). The outputs: the ALTO words of the lines both
+                    output, compared as the layout's lines (paired by IoU; moved when the shifts of their start and
+                    end add up to more than WORD_SHIFT_REL h, more for a word whose length changed; F1 judged); the charset of the logits by its
+                    characters (any change fails); each side's PAGE XML text and ALTO words against its records (a
+                    mismatch in new fails).
                     On the annotated lines (the lines of the test lists) separately: their text change (over the
                     reference characters; a line one side did not output counts as empty) and the CER of either side
                     against the references (as score.py computes it), with its change. The logits are compared only on
@@ -77,13 +81,16 @@ Writes <new records>/<benchmark>/consistency/<base>/, laid out like the records:
         report.md         its verdict and measures, its page lists and the pages with warnings (WARN, HEAVY)
         pages.tsv         its measures per page: the comparator's counts and the infer.py differences
         page_lists.tsv    the same added up over all pages (row `all`, which the unit is judged by) and per page list
-        pages_that_differ/  what differs on every WARN and HEAVY page; they show the pages' content: private
+        pages_that_differ*/  what differs on every WARN and HEAVY page; they show the pages' content: private
                           records only
-            <page>.png    LAYOUT_PARSER: the layout of base and new side by side (what did not pass drawn thick);
-                          LINE_CROPPER: the drifted crops (base, new, the difference marked)
-            <page>.base.txt, <page>.new.txt   OCR, DECODER (a page whose text differs): the page's text of each
-                          side, to compare with a diff tool (meld): every line as line_id<TAB>text, the same lines in
-                          the same order in both (empty: a line only the other side output)
+        pages_that_differ/<page>.png   LAYOUT_PARSER: the layout of base and new side by side (what did not pass
+                          drawn thick); LINE_CROPPER: the drifted crops (base, new, the difference marked)
+        pages_that_differ_in_text/<page>.base.txt, <page>.new.txt   OCR, DECODER (a page whose text differs): the
+                          page's text of each side, to compare with a diff tool (meld): every line as
+                          line_id<TAB>text, the same lines in the same order in both (empty: a line only the other
+                          side output)
+        pages_that_differ_in_alto_alignment/<page>.png   OCR, DECODER (a page that warns or is HEAVY because of its
+                          ALTO words): its words of base and new side by side
     The comparison goes down to pages, never to lines across a unit: to look closer, compare the two pages directly.
     The folder is written again completely on every run.
 Exit code 1 when a unit fails (not EXPECTED), 0 otherwise.
@@ -143,11 +150,19 @@ TOLERANCES = {
         # the CER on the annotated lines got worse (new - base; an improvement never warns): the text measures warn on
         # any change, this one on a harmful one; a change of libraries moves the CER by a fraction of the limit
         'cer_change': (0.001, None),
+        # the ALTO words: F1 of those that did not move (see WORD_SHIFT_REL); a change of libraries stays above the
+        # warn limit (words split, merged or reshaped by a changed text); a broken alignment moves most words of a line
+        'alto_words_f1': (0.995, 0.95),
+        # a line whose logits name other characters, or in another order: its text cannot be trusted
+        'logits_charset_changed_ratio': (None, 0),
+        # the new side's outputs disagree with its records (PAGE XML text, ALTO words): a broken export
+        'outputs_mismatch_new_ratio': (None, 0),
     },
 }
 # DECODER: as OCR, without the logits (it writes none)
-TOLERANCES['DECODER'] = {k: v for k, v in TOLERANCES['OCR'].items() if k != 'frames_changed_ratio'}
-LOWER_IS_WORSE = {'lines_f1', 'regions_f1'}
+TOLERANCES['DECODER'] = {k: v for k, v in TOLERANCES['OCR'].items()
+                         if k not in ('frames_changed_ratio', 'logits_charset_changed_ratio')}
+LOWER_IS_WORSE = {'lines_f1', 'regions_f1', 'alto_words_f1'}
 
 
 def over(key, value, limit):
@@ -199,6 +214,8 @@ HEAVY_PAGE_LIMITS = {
         # 1 % of the characters both sides were sure of (confidence >= 0.9) changed, on a page with 250 of them (about
         # 6 lines with logits): without the noise of uncertain places a much lower limit, far above a library change
         'text_change_c90_ratio': (0.01, ('chars_c90', 250)),
+        # F1 of the ALTO words below 0.67: about a third of the page's words moved, as for the layout's lines
+        'alto_words_f1': (0.67, ('base_lines', 10)),
     },
 }
 HEAVY_PAGE_LIMITS['DECODER'] = HEAVY_PAGE_LIMITS['OCR']
@@ -382,6 +399,17 @@ HAUSDORFF_REL = 0.5
 HEIGHT_REL = 0.05
 REGION_HAUSDORFF_REL = 0.5
 SAMPLE_PX = 2.0  # the step of the points sampled along a baseline or outline
+# OCR, DECODER: an ALTO word (paired as layout lines, PAIR_IOU) moved when the shifts of its start and end add up to more
+# than WORD_SHIFT_REL of its line's height h, plus WORD_LENGTH_CHARS average character widths of the base word per
+# character its length changed. Under a change of libraries a word of the same length shifts by about a CTC frame
+# (more in a decoder), and WORD_LENGTH_CHARS lets almost every word of another length pass. A character is about a third
+# of the line height wide
+WORD_SHIFT_REL = 0.25
+WORD_LENGTH_CHARS = 2
+# Only words the engine was sure of count (ALTO WC >= WORD_CONF; a pair: both): words output where the page has no
+# text (bleed-through, a page number a transformer filled with a hallucinated sentence) differ between runs at
+# a low confidence, real words at about 1.0; a few per cent of the words are below 0.5
+WORD_CONF = 0.5
 
 
 def distances(a, b):
@@ -545,14 +573,116 @@ def crop_diff(ia, ib):
     return d
 
 
+def output_kinds(folder, name):
+    """The versions of an output (logits, alto, page_xml) a unit keeps: '<name>' (every line) and 'name.1in<N>'."""
+    pattern = re.escape(name) + r'(\.1in\d+)?'
+    return {f for f in os.listdir(folder) if re.fullmatch(pattern, f)} if os.path.isdir(folder) else set()
+
+
+def output_folder(name, *folders):
+    """The version of an output all the folders keep: the full one, else a sparse one, else None."""
+    common = set.intersection(*(output_kinds(f, name) for f in folders))
+    if name in common:
+        return name
+    return sorted(common)[0] if common else None
+
+
 def logits_folder(base, new):
     """The logits both units keep: 'logits', else a sparse 'logits.1in<N>' both have, else None."""
-    def kinds(folder):
-        return {f for f in os.listdir(folder) if re.fullmatch(r'logits(\.1in\d+)?', f)} if os.path.isdir(folder) else set()
-    common = kinds(base) & kinds(new)
-    if 'logits' in common:
-        return 'logits'
-    return sorted(common)[0] if common else None
+    return output_folder('logits', base, new)
+
+
+def _tag(el):
+    return el.tag.rsplit('}', 1)[-1]
+
+
+def read_alto(folder, kind, page):
+    """{line id: (height, [(word, start, end, top, bottom, confidence)])} of a page's ALTO, {} without it (a word
+    without WC: confidence 1)."""
+    import xml.etree.ElementTree as ET
+    path = os.path.join(folder, kind, page + '.xml') if kind else None
+    if not path or not os.path.isfile(path):
+        return {}
+    out = {}
+    for el in ET.parse(path).iter():
+        if _tag(el) == 'TextLine':
+            line_id = el.get('ID', '')
+            line_id = line_id[len('line_'):] if line_id.startswith('line_') else line_id
+            words = [(w.get('CONTENT') or '', float(w.get('HPOS')), float(w.get('HPOS')) + float(w.get('WIDTH')),
+                      float(w.get('VPOS')), float(w.get('VPOS')) + float(w.get('HEIGHT')), float(w.get('WC') or 1))
+                     for w in el if _tag(w) == 'String']
+            out[line_id] = (float(el.get('HEIGHT') or 0), words)
+    return out
+
+
+def read_pagexml_text(folder, kind, page):
+    """{line id: text} of a page's PAGE XML, {} without it."""
+    import xml.etree.ElementTree as ET
+    path = os.path.join(folder, kind, page + '.xml') if kind else None
+    if not path or not os.path.isfile(path):
+        return {}
+    out = {}
+    for el in ET.parse(path).iter():
+        if _tag(el) == 'TextLine':
+            equiv = [x for x in el if _tag(x) == 'TextEquiv']
+            uni = [x for x in equiv[0] if _tag(x) == 'Unicode'] if equiv else []
+            out[el.get('id')] = (uni[0].text or '') if uni else ''
+    return out
+
+
+def compare_alto_words(wa, wb, h, sums, drawn):
+    """Adds a line's ALTO words, as layout lines are compared: paired by the overlap of their spans (the assignment
+    with the largest total IoU, valid from PAIR_IOU); a valid pair is a TP when the shifts of its start and end add up
+    to at most WORD_SHIFT_REL h, plus WORD_LENGTH_CHARS of the base word's average character width per character its
+    length changed (a changed text draws a wider or narrower box), else it moved. Only words the engine was sure of
+    count (WC >= WORD_CONF; a pair: both): an unsure word, output where the page may have no text, is left out, though
+    paired with the others, so that it takes no real word's counterpart. drawn: {'base', 'new': [(box, status)]} for the
+    page's image, status tp, moved, fn (base), fp (new) or unsure."""
+    from scipy.optimize import linear_sum_assignment
+    for k in ('_words_base', '_words_new', '_words_tp', '_words_moved'):
+        sums.setdefault(k, 0)
+    status_a = ['fn' if w[5] >= WORD_CONF else 'unsure' for w in wa]
+    status_b = ['fp' if w[5] >= WORD_CONF else 'unsure' for w in wb]
+    if wa and wb and h > 0:
+        iou = np.zeros((len(wa), len(wb)))
+        for i, (_, sa, ea, *_) in enumerate(wa):
+            for j, (_, sb, eb, *_) in enumerate(wb):
+                union = max(ea, eb) - min(sa, sb)
+                iou[i, j] = max(0.0, min(ea, eb) - max(sa, sb)) / union if union > 0 else 0.0
+        for i, j in zip(*linear_sum_assignment(iou, maximize=True)):
+            if iou[i, j] < PAIR_IOU:
+                continue
+            (ta, sa, ea, _, _, qa), (tb, sb, eb, _, _, qb) = wa[i], wb[j]
+            if min(qa, qb) < WORD_CONF:
+                status_a[i] = status_b[j] = 'unsure'
+                continue
+            char = (ea - sa) / max(1, len(ta))
+            tolerance = WORD_SHIFT_REL * h + WORD_LENGTH_CHARS * char * abs(len(tb) - len(ta))
+            status_a[i] = status_b[j] = 'tp' if abs(sa - sb) + abs(ea - eb) <= tolerance else 'moved'
+            sums['_words_tp' if status_a[i] == 'tp' else '_words_moved'] += 1
+    sums['_words_base'] += sum(st != 'unsure' for st in status_a)
+    sums['_words_new'] += sum(st != 'unsure' for st in status_b)
+    for side, words, status in (('base', wa, status_a), ('new', wb, status_b)):
+        drawn[side] += [((w[1], w[3], w[2], w[4]), st) for w, st in zip(words, status)]
+
+
+def outputs_mismatch(texts, pagexml, alto, full_alto):
+    """(lines checked, lines whose outputs disagree) of one side's page: the PAGE XML text and the ALTO words of a
+    line against its text in the records (the words: split at white space; a line without words may be missing in
+    ALTO). Of sparse outputs only the lines they hold."""
+    checked = bad = 0
+    for i, t in texts.items():
+        in_px, in_alto = i in pagexml, i in alto
+        if not in_px and not (in_alto or (full_alto and t.split())):
+            continue
+        checked += 1
+        if in_px and pagexml[i] != t:
+            bad += 1
+        elif in_alto and [w[0] for w in alto[i][1]] != t.split():
+            bad += 1
+        elif not in_alto and full_alto and t.split():
+            bad += 1
+    return checked, bad
 
 
 class _Unpickler(pickle.Unpickler):
@@ -646,7 +776,7 @@ def compare_annotated(a, b, refs):
     return out
 
 
-def compare_text_page(base, new, page, kind, refs, logits_dirs=None):
+def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=None):
     a = {i: (t, c) for i, t, c in read_page(base, page)}
     b = {i: (t, c) for i, t, c in read_page(new, page)}
     sums = dict(base_lines=len(a), new_lines=len(b), lines_lost=0, lines_added=0, _lines_changed=0, base_chars=0,
@@ -671,6 +801,22 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None):
     # every line of the page (base order, then the new ones), aligned: its two files; none when no text differs
     aligned = [(i, (a.get(i) or ('',))[0], (b.get(i) or ('',))[0]) for i in list(a) + [i for i in b if i not in a]]
     differ = aligned if any(ta != tb for _, ta, tb in aligned) else []
+    words = dict(base=[], new=[])
+    if outputs:
+        # ALTO words of the lines both output, compared as layout lines
+        alto_kind = outputs['alto']
+        aa, ab = read_alto(base, alto_kind, page), read_alto(new, alto_kind, page)
+        sums.update(_words_base=0, _words_new=0, _words_tp=0, _words_moved=0)
+        for i in aa.keys() & ab.keys():
+            compare_alto_words(aa[i][1], ab[i][1], aa[i][0], sums, words)
+        # each side alone: its outputs agree with its records
+        for side, folder, texts in (('base', base, a), ('new', new, b)):
+            own = outputs[side]
+            checked, bad = outputs_mismatch({i: t for i, (t, _) in texts.items()},
+                                            read_pagexml_text(folder, own['page_xml'], page),
+                                            read_alto(folder, own['alto'], page), own['alto'] == 'alto')
+            sums[f'_outputs_lines_{side}'] = checked
+            sums[f'_outputs_mismatch_{side}'] = bad
     if kind and logits_dirs:
         # a decoder: the logits of its OCR run (it writes none of its own) behind the text it decoded from them; only
         # the text change by the confidence of the characters
@@ -685,7 +831,12 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None):
         # their charset (symbols)
         sums['_logits_lines'] = len(same)
         sums['_logits_length_changed'] = sum(la[i].shape[0] != lb[i].shape[0] for i in same)
-        sums['_logits_charset_changed'] = sum(la[i].shape[1] != lb[i].shape[1] for i in same)
+        # the charset: its characters and their order, on every line both output with logits on both sides (a swapped
+        # charset keeps its size)
+        paired = [i for i in la.keys() & lb.keys() if i in a and i in b]
+        sums['_charset_lines'] = len(paired)
+        sums['_logits_charset_changed'] = sum(la[i].shape[1] != lb[i].shape[1] or list(ca.get(i) or [])
+                                              != list(cb.get(i) or []) for i in paired)
         changes = [c for c in changes if c is not None]
         sums['_frames'] = sum(len(c) for c in changes)
         sums['_frames_changed'] = sum(int((c > FRAME_CHANGE).sum()) for c in changes)
@@ -702,7 +853,10 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None):
                 sums['conf_lines_failed'] += 1
                 continue
             confident_edits(ta, tb, qa, qb, sums)
-    return sums, differ, compare_annotated(a, b, refs) if refs else {}
+    # for the page's files: the lines when the text differs, the ALTO words when one did not pass
+    drawn = dict(text=differ, words=words if any(st in ('moved', 'fn', 'fp') for side in words.values()
+                                                 for _, st in side) else None)
+    return sums, drawn, compare_annotated(a, b, refs) if refs else {}
 
 
 # Adding up
@@ -765,7 +919,19 @@ def measures(stage, t):
             out['chars_c90'] = t['_text_change_c90_ratio_chars']
         if t.get('_logits_lines'):
             out['logits_length_changed_ratio'] = ratio(t['_logits_length_changed'], t['_logits_lines'])
-            out['logits_charset_changed_ratio'] = ratio(t['_logits_charset_changed'], t['_logits_lines'])
+        if t.get('_charset_lines'):
+            out['logits_charset_changed_ratio'] = ratio(t['_logits_charset_changed'], t['_charset_lines'])
+        if t.get('_words_base') is not None:
+            tp, moved, nb, nn = (t.get(k, 0) for k in ('_words_tp', '_words_moved', '_words_base', '_words_new'))
+            fp = nn - tp - moved
+            p, r = (tp / (tp + fp) if tp + fp else 1.0), (tp / nb if nb else 1.0)
+            out.update(alto_words_precision=round(p, 5), alto_words_recall=round(r, 5),
+                       alto_words_f1=round(2 * p * r / (p + r), 5) if p + r else 0.0,
+                       alto_words_fn=nb - tp, alto_words_moved=moved, alto_words_fp=fp)
+        for side in ('base', 'new'):
+            if t.get(f'_outputs_lines_{side}'):
+                out[f'outputs_mismatch_{side}_ratio'] = ratio(t[f'_outputs_mismatch_{side}'],
+                                                              t[f'_outputs_lines_{side}'])
         if t.get('_frames'):
             out['frames_changed_ratio'] = round(t['_frames_changed'] / t['_frames'], 6)
         if t.get('ann_lines'):
@@ -819,7 +985,8 @@ def rounded(sums):
 
 def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None):
     """The rows of a unit: per page list and per page; with folder, what differs on its WARN and HEAVY pages in
-    <folder>/pages_that_differ/: an image (layout, cropper) or the lines whose text differs (OCR, decoder)."""
+    <folder>/pages_that_differ*/: an image (layout, cropper; OCR, decoder: the ALTO words) or the lines whose text
+    differs (OCR, decoder)."""
     stage = uid.split('/')[0]
     base_rows, new_rows = pages_tsv(base), pages_tsv(new)
     if stage in ('OCR', 'DECODER'):
@@ -847,10 +1014,17 @@ def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None):
                             for f in (base, new))
         kind = logits_folder(*logits_dirs)
 
+    outputs = None
+    if stage in ('OCR', 'DECODER'):
+        def own(folder):
+            return {name: output_folder(name, folder) for name in ('alto', 'page_xml')}
+        outputs = dict(alto=output_folder('alto', base, new), base=own(base), new=own(new))
+
     page_rows, ann, drawn = [], {}, {}
     for page in pages:
         if stage in ('OCR', 'DECODER'):
-            sums, drawn[page], ann[page] = compare_text_page(base, new, page, kind, refs.get(page), logits_dirs)
+            sums, drawn[page], ann[page] = compare_text_page(base, new, page, kind, refs.get(page), logits_dirs,
+                                                             outputs)
         elif stage == 'LAYOUT_PARSER':
             sums, drawn[page] = compare_layout_page(base, new, page)
         else:
@@ -877,25 +1051,32 @@ def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None):
         row.update(measures(stage, total), **resources(sel, base_rows, new_rows))
         row['verdict'], row['why'] = judge(row, stage, can_fail=name == ALL)
         list_rows.append(row)
-    pages_out = []
+    pages_out, heavy_of = [], {}
     for p, sums in page_rows:
         sums = dict(sums, **ann.get(p, {}).get(ALL, {}))
         row = dict(dict(unit=uid, page=p), **rounded(sums))
         row.update(measures(stage, sums))
         row['verdict'], row['why'] = judge(row, stage, can_fail=False)
-        if heavy(row, stage):
+        heavy_of[p] = heavy(row, stage)
+        if heavy_of[p]:
             row['verdict'] = HEAVY
         pages_out.append(row)
     if folder:
         for r in pages_out:
             if r['verdict'] in (WARN, HEAVY) and drawn.get(r['page']):
                 path = os.path.join(folder, DIFFER, r['page'])
+                text_path, alto_path = (os.path.join(folder, d, r['page']) for d in (DIFFER_TEXT, DIFFER_ALTO))
                 if stage == 'LAYOUT_PARSER':
                     draw_layout(path + '.png', r['page'], drawn[r['page']], dataset, r)
                 elif stage == 'LINE_CROPPER':
                     draw_crops(path + '.png', r['page'], drawn[r['page']], *txns, r)
                 else:
-                    write_differ(path, drawn[r['page']])
+                    if drawn[r['page']]['text']:
+                        write_differ(text_path, drawn[r['page']]['text'])
+                    # the words only when the page warns or is HEAVY because of them
+                    if drawn[r['page']]['words'] and ('alto_words_f1' in (r.get('why') or '').split()
+                                                      or (r['verdict'] == HEAVY and 'alto_words_f1' in heavy_of[r['page']])):
+                        draw_words(alto_path + '.png', r['page'], drawn[r['page']]['words'], dataset, r)
     only = dict(pages_base_only=len(pa - pb), pages_new_only=len(pb - pa))
     return list_rows, pages_out, only, (kind or '')
 
@@ -904,7 +1085,9 @@ def compare_unit(uid, base, new, lists, refs, dataset=None, folder=None):
 # lines whose text differs (OCR, decoder). They show the pages' content: only for the private records, never referred
 # to from summary.md.
 
-DIFFER = 'pages_that_differ'
+DIFFER = 'pages_that_differ'                                  # LAYOUT_PARSER, LINE_CROPPER
+DIFFER_TEXT = 'pages_that_differ_in_text'                     # OCR, DECODER: the text of base and new
+DIFFER_ALTO = 'pages_that_differ_in_alto_alignment'           # OCR, DECODER: the ALTO words of base and new
 
 
 def write_differ(path, lines):
@@ -995,6 +1178,7 @@ def page_image(dataset, page):
 
 # (BGR colour, thickness): the same (TP) thin, the rest thick
 LINE_STYLE = {'tp': ((60, 160, 60), 1), 'moved': ((0, 140, 255), 3), 'fn': ((0, 0, 230), 3), 'fp': ((0, 0, 230), 3)}
+WORD_STYLE = dict(LINE_STYLE, unsure=((150, 150, 150), 1))
 REGION_STYLE = {'tp': ((200, 120, 40), 1), 'moved': ((200, 0, 200), 4), 'fn': ((200, 0, 200), 4),
                 'fp': ((200, 0, 200), 4)}
 
@@ -1030,6 +1214,39 @@ def draw_layout(path, page, drawn, dataset, row):
     body = np.hstack([panels[0], gap, panels[1]])
     head = caption(body.shape[1], f"{page}  {row['verdict']}  {row.get('why') or ''}  thin: the same; thick: moved "
                                   "(orange), no counterpart (red); regions purple when not the same")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cv2.imwrite(path, np.vstack([head, body]))
+
+
+def draw_words(path, page, words, dataset, row):
+    """The page twice, base and new side by side, with their ALTO words: thin when the same (TP), thick when they
+    moved (orange) or have no counterpart (red); lines the other side did not output are not drawn."""
+    import cv2
+    img = page_image(dataset, page)
+    if img is None:  # no benchmark data: a white page as large as the words
+        boxes = [b for side in words.values() for b, _ in side]
+        x1 = int(max(b[2] for b in boxes)) + 20 if boxes else 1000
+        y1 = int(max(b[3] for b in boxes)) + 20 if boxes else 1000
+        img = np.full((y1, x1, 3), 255, np.uint8)
+    scale = min(1.0, PANEL_HEIGHT / img.shape[0])
+    background = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else img.copy()
+    background = (background * 0.6 + 255 * 0.4).astype(np.uint8)
+    panels = []
+    for side in ('base', 'new'):
+        canvas = background.copy()
+        for status in ('unsure', 'tp', 'moved', 'fn', 'fp'):  # what did not pass on top
+            colour, width = WORD_STYLE[status]
+            for box, st in words[side]:
+                if st == status:
+                    x0, y0, x1, y1 = (int(round(v * scale)) for v in box)
+                    cv2.rectangle(canvas, (x0, y0), (x1, y1), colour, width, cv2.LINE_AA)
+        n = {st: sum(s == st for _, s in words[side]) for st in ('moved', 'fn', 'fp')}
+        label = f"{side}: words moved {n['moved']}, " + (f"FN {n['fn']}" if side == 'base' else f"FP {n['fp']}")
+        panels.append(np.vstack([caption(canvas.shape[1], label), canvas]))
+    gap = np.full((panels[0].shape[0], 12, 3), 255, np.uint8)
+    body = np.hstack([panels[0], gap, panels[1]])
+    head = caption(body.shape[1], f"{page}  {row['verdict']}  {row.get('why') or ''}  ALTO words, thin: the same "
+                                  f"(grey: unsure, WC < {WORD_CONF}, not counted); thick: moved (orange), no counterpart (red)")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     cv2.imwrite(path, np.vstack([head, body]))
 
@@ -1222,7 +1439,11 @@ MEASURE_COLS = {
             ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
             ('frames_changed_ratio', 'logit frames changed (same text)'),
             ('logits_length_changed_ratio', 'logits length changed (same text)'),
-            ('logits_charset_changed_ratio', 'logits charset changed (same text)'),
+            ('logits_charset_changed_ratio', 'logits charset changed (lines with logits)'),
+            ('alto_words_f1', 'ALTO words F1'), ('alto_words_moved', 'ALTO words moved'),
+            ('alto_words_fn', 'ALTO words FN'), ('alto_words_fp', 'ALTO words FP'),
+            ('outputs_mismatch_new_ratio', 'outputs disagree, new (of lines)'),
+            ('outputs_mismatch_base_ratio', 'outputs disagree, base (of lines)'),
             ('ann_text_change_ratio', 'annotated: text change (of ref chars)'),
             ('cer_base', 'CER base'), ('cer_new', 'CER new'), ('cer_change', 'CER change')],
     'DECODER': [('text_change_ratio', 'text change (of base chars)'),
@@ -1232,6 +1453,10 @@ MEASURE_COLS = {
                 ('text_change_c90_ratio', 'text change, chars conf >= 0.9'),
                 ('lines_changed_ratio', 'lines changed (of base lines)'),
                 ('lost_added_lines_ratio', 'lost+added (of base lines)'), ('conf_changed_ratio', 'conf changed (same text)'), ('conf_change_max', 'max conf change (same text)'),
+                ('alto_words_f1', 'ALTO words F1'), ('alto_words_moved', 'ALTO words moved'),
+                ('alto_words_fn', 'ALTO words FN'), ('alto_words_fp', 'ALTO words FP'),
+                ('outputs_mismatch_new_ratio', 'outputs disagree, new (of lines)'),
+                ('outputs_mismatch_base_ratio', 'outputs disagree, base (of lines)'),
                 ('ann_text_change_ratio', 'annotated: text change (of ref chars)'), ('cer_base', 'CER base'),
                 ('cer_new', 'CER new'), ('cer_change', 'CER change')],
     'LAYOUT_PARSER': [('regions_f1', 'regions F1'), ('regions_precision', 'regions P'), ('regions_recall', 'regions R'),
@@ -1270,6 +1495,8 @@ STAGE_COLS = {
             'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
             'conf_changed_ratio', 'conf_change_max',
             'frames_changed_ratio', 'logits_length_changed_ratio', 'logits_charset_changed_ratio',
+            'alto_words_f1', 'alto_words_precision', 'alto_words_recall', 'alto_words_fn', 'alto_words_moved',
+            'alto_words_fp', 'outputs_mismatch_new_ratio', 'outputs_mismatch_base_ratio',
             'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change'),
 }
 STAGE_COLS['DECODER'] = STAGE_COLS['OCR']
@@ -1293,8 +1520,8 @@ def severity(stage, row):
 
 
 def write_unit(folder, row, list_rows, page_rows):
-    """A unit's folder, at the unit's path in the records: report.md, page_lists.tsv, pages.tsv (pages_that_differ/ is
-    written by compare_unit)."""
+    """A unit's folder, at the unit's path in the records: report.md, page_lists.tsv, pages.tsv (pages_that_differ*/
+    are written by compare_unit)."""
     stage = row['stage']
     os.makedirs(folder, exist_ok=True)
     # all pages first (the row the unit is judged by), then the page lists
@@ -1327,13 +1554,15 @@ def write_unit(folder, row, list_rows, page_rows):
         L.append('')
     differ = [r for r in pages if r['verdict'] != PASS]
     if differ:
-        def page_cell(p):  # with links to what differs on it (its image, or its text base and new), when written
-            png, base, new = (os.path.join(DIFFER, p + ext) for ext in ('.png', '.base.txt', '.new.txt'))
+        def page_cell(p):  # with links to what differs on it (its image; its text base and new; its ALTO words)
+            png = os.path.join(DIFFER, p + '.png')
             if os.path.exists(os.path.join(folder, png)):
                 return f"[`{p}`]({png})"
-            if os.path.exists(os.path.join(folder, base)):
-                return f"`{p}` ([base]({base}), [new]({new}))"
-            return f"`{p}`"
+            base, new = (os.path.join(DIFFER_TEXT, p + ext) for ext in ('.base.txt', '.new.txt'))
+            words = os.path.join(DIFFER_ALTO, p + '.png')
+            links = ([f"[text base]({base}), [new]({new})"] if os.path.exists(os.path.join(folder, base)) else []) \
+                + ([f"[ALTO words]({words})"] if os.path.exists(os.path.join(folder, words)) else [])
+            return f"`{p}`" + (f" ({', '.join(links)})" if links else '')
         L += ['## Pages with warnings', '', '| verdict | why | page | ' + ' | '.join(c for _, c in cols) + ' |',
               '|' + '---|' * (len(cols) + 3)]
         L += [f"| {r['verdict']} | {r.get('why') or '–'} | {page_cell(r['page'])} | "
