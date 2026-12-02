@@ -72,6 +72,9 @@ SHOW_BY = {stage: [('text_change_ratio', False), ('cer_change', False), ('cer_mo
 # 0 to 1). A change of libraries keeps a transformer's frames within it; in a CTC model it changes a fraction of a per
 # cent of the frames by more, flips of the most likely character (blank and a letter one frame apart)
 FRAME_CHANGE = 0.1
+# ... and changed a lot when by more than FRAME_CHANGE_LARGE: more than half its probability mass moved, its most likely
+# symbol almost surely another: rare under a change of libraries, common between two networks
+FRAME_CHANGE_LARGE = 0.5
 
 # A line's confidence (0 to 1) changed when by more than CONF_CHANGE, on every line both output (the same input: how
 # sure each side is of it, whatever text it read): a change of libraries moves about a per cent of the lines beyond it,
@@ -396,6 +399,7 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=Non
         changes = [c for c in changes if c is not None]
         sums['_frames'] = sum(len(c) for c in changes)
         sums['_frames_changed'] = sum(int((c > FRAME_CHANGE).sum()) for c in changes)
+        sums['_frames_changed_large'] = sum(int((c > FRAME_CHANGE_LARGE).sum()) for c in changes)
     if kind:
         # the text change by the confidence of the characters, on every line both output with logits on both sides
         sums['conf_lines_failed'] = 0
@@ -446,6 +450,7 @@ def measures(t):
                                                           t[f'_outputs_lines_{side}'])
     if t.get('_frames'):
         out['frames_changed_ratio'] = round(t['_frames_changed'] / t['_frames'], 6)
+        out['frames_changed_large_ratio'] = round(t.get('_frames_changed_large', 0) / t['_frames'], 6)
     if t.get('ann_lines'):
         chars = t['ann_ref_chars']
         out.update(ann_text_change_ratio=ratio(t['ann_edits'], chars), cer_base=ratio(t['ann_errors_base'], chars),
@@ -583,6 +588,7 @@ MEASURE_COLS = {
             ('conf_changed_ratio', 'conf changed (of paired lines)'),
             ('conf_changed_large_ratio', 'conf changed a lot (of paired lines)'),
             ('frames_changed_ratio', 'logit frames changed (of compared)'),
+            ('frames_changed_large_ratio', 'logit frames changed a lot (of compared)'),
             ('logits_length_changed_ratio', 'logits length changed'),
             ('logits_charset_changed_ratio', 'logits charset changed (lines with logits)'),
             ('alto_words_f1', 'ALTO words F1'), ('alto_words_moved', 'ALTO words moved'),
@@ -617,7 +623,8 @@ STAGE_COLS = {
             'chars_c90', 'conf_lines_failed',
             'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
             'conf_changed_ratio', 'conf_changed_large_ratio',
-            'frames_changed_ratio', 'logits_length_changed_ratio', 'logits_charset_changed_ratio',
+            'frames_changed_ratio', 'frames_changed_large_ratio', 'logits_length_changed_ratio',
+            'logits_charset_changed_ratio',
             'alto_words_f1', 'alto_words_precision', 'alto_words_recall', 'alto_words_fn', 'alto_words_moved',
             'alto_words_fp', 'outputs_mismatch_new_ratio', 'outputs_mismatch_base_ratio',
             'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change', 'cer_modern_base', 'cer_modern_new',
