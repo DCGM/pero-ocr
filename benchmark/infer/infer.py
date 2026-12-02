@@ -158,8 +158,8 @@ logger = logging.getLogger('infer')
 REPO = os.path.dirname(os.path.dirname(HERE))
 MODULES = {m.STAGE: m for m in (layout, cropper, ocr, decoder)}  # the module of each stage
 RUN = {}  # where this process runs (host, commit): noted with a forced addition (forced.json)
-BIG_MODEL_PARAMETERS = 150e6  # an OCR model with more parameters is big (--big-jobs): the mega transformer (261 M);
-#                               the other transformers have ~110 M, the CTC models ~17 M
+BIG_MODEL_PARAMETERS = 150e6  # an OCR model with more parameters is big (--big-jobs): the large transformers;
+#                               the smaller transformers and the CTC models are well below it
 
 
 # ----------------------------------------------------------------------------------------------------------------------

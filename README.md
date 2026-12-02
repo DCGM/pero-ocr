@@ -10,22 +10,21 @@ If you use pero-ocr, please cite:
 * M Kišš, K Beneš, M Hradiš: AT-ST: Self-Training Adaptation Strategy for OCR in Domains with Limited Transcriptions. ICDAR, 2021.
 * J Kohút, M Hradiš: TS-Net: OCR Trained to Switch Between Text Transcription Styles. ICDAR, 2021.
 
-## Running stuff
-Scripts (as well as tests) assume that it is possible to import ``pero_ocr`` and its components.
-
-For the current shell session, this can be achieved by setting ``PYTHONPATH`` up:
+## Installation
+pero-ocr runs on Python 3.8 to 3.10 with the versions pinned in `requirements/lock.txt`, the tested and recommended way to run it on its own:
 ```
-export PYTHONPATH=/path/to/the/repo:$PYTHONPATH
+pip install -r requirements/lock.txt
+pip install --no-deps .
 ```
+To use pero-ocr as a dependency of another project, install it with `pip install .`, which takes the version ranges in `pyproject.toml`. Which install to choose and what has been tested: [`docs/dependencies.md`](docs/dependencies.md).
 
 ## Available models
-General layout analysis (printed and handwritten) with european printed OCR specialized to czech newspapers can be [downloaded here](https://nextcloud.fit.vutbr.cz/s/NtAbHTNkZFpapdJ). The OCR engine is suitable for most european printed documents. It is specialized for low-quality czech newspapers digitized from microfilms, but it provides very good results for almast all types of printed documents in most languages. If you are interested in processing printed fraktur fonts, handwritten documents or medieval manuscripts, feel free to contact the authors. The newest OCR engines are available at [pero-ocr.fit.vutbr.cz](https://pero-ocr.fit.vutbr.cz). OCR engines are available also through API runing at [pero-ocr.fit.vutbr.cz/api](https://pero-ocr.fit.vutbr.cz/api), [github repository](https://github.com/DCGM/pero-ocr-api).
+General layout analysis (printed and handwritten) with european printed OCR specialized to czech newspapers can be [downloaded here](https://nextcloud.fit.vutbr.cz/s/NtAbHTNkZFpapdJ). The OCR engine is suitable for most european printed documents. It is specialized for low-quality czech newspapers digitized from microfilms, but it provides very good results for almost all types of printed documents in most languages. If you are interested in processing printed fraktur fonts, handwritten documents or medieval manuscripts, feel free to contact the authors. The newest OCR engines are available at [pero-ocr.fit.vutbr.cz](https://pero-ocr.fit.vutbr.cz). OCR engines are available also through API running at [pero-ocr.fit.vutbr.cz/api](https://pero-ocr.fit.vutbr.cz/api), [github repository](https://github.com/DCGM/pero-ocr-api).
 
 ## Command line application
-A command line application is `./user_scripts/parse_folder.py.` It is able to process images in a directory using an OCR engine. It can render detected lines in an image and provide document content in Page XML and ALTO XML formats. Additionally, it is able to crop all text lines as rectangular regions of normalized size and save them into separate image files.
+A command line application is `user_scripts/parse_folder.py`, installed as the command `parse-folder`. It is able to process images in a directory using an OCR engine. It can render detected lines in an image and provide document content in Page XML and ALTO XML formats. Additionally, it is able to crop all text lines as rectangular regions of normalized size and save them into separate image files.
 
 ## Running command line application in container
-<a name="running-command-line-application-in-container"></a>
 A docker container can be built from the sourcecode to run scripts and programs based on the pero-ocr. Example of running the `parse_folder.py` script to generate page-xml files for images in input directory:
 ```shell
 docker run --rm --tty --interactive \
@@ -46,7 +45,7 @@ docker build -f Dockerfile -t pero-ocr .
 ```
 
 ## Integration of the pero-ocr python module
-This example shows how to directly use the OCR pipeline provided by pero-ocr package. This shows how to integrate pero-ocr into other applications. Class PageLayout represents content of a single document page and can be loaded from Page XMl and exported to Page XML and ALTO XML formats. The OCR pipeline is represented by the PageParser class.
+This example shows how to directly use the OCR pipeline provided by pero-ocr package. This shows how to integrate pero-ocr into other applications. Class PageLayout represents content of a single document page and can be loaded from Page XML and exported to Page XML and ALTO XML formats. The OCR pipeline is represented by the PageParser class.
 
 ```python
 import os
@@ -93,31 +92,13 @@ for region in page_layout.regions:
 ```
 
 
+## Documentation
+- [`docs/architecture.md`](docs/architecture.md): how pero-ocr works, from the main point to how to extend it.
+- [`docs/input-and-output.md`](docs/input-and-output.md): what pero-ocr reads and writes: page images, PAGE XML, ALTO, logits, line images.
+- [`pero_ocr/README.md`](pero_ocr/README.md): every option of an engine's `config.ini` and of an OCR model's json.
+- [`docs/`](docs/README.md): the other documents: testing, dependencies, the benchmark, the contributing rules.
+- [`test/README.md`](test/README.md): running the tests (`pytest`, CPU only, no models or data needed).
+- [`benchmark/README.md`](benchmark/README.md): running the benchmark, which records, scores and compares what engines produce on a set of pages.
+
 ## Contributing
-Working changes are expected to happen on `develop` branch, so if you plan to contribute, you better check it out right during cloning:
-
-```
-git clone -b develop git@github.com:DCGM/pero-ocr.git pero-ocr
-```
-
-### Testing
-Currently, only unittests are provided with the code. Some of the code. So simply run your preferred test runner, e.g.:
-```
-~/pero-ocr $ green
-```
-
-#### Simple regression testing
-Regression testing can be done by `test/processing_test.sh`. Script calls containerized `parse_folder.py` to process input images and page-xml files and calls user suplied comparison script to compare outputs to example outputs suplied by user. `PERO-OCR` container have to be built in advance to run the test, see [Running command line application in container](#running-command-line-application-in-container) for more information. Script can be run like this:
-```shell
-sh test/processing_test.sh \
-     --input-images path/to/input/image/directory \
-     --input-xmls path/to/input/page-xml/directory \
-     --output-dir path/to/output/dir \
-     --configuration path/to/ocr/engine/config.ini \
-     --example path/to/example/output/data \
-     --test-utility path/to/test/script \
-     --test-output path/to/testscript/output/dir \
-     --gpu-ids gpu ids for docker container
-```
-
-First 4 arguments are manadatory, `--gpu-ids` is preset by value 'all' which passes all gpus to the container. Test utility, example outputs and test output folder have to be set only if comparison of results should be performed. Test utility is expected to be path to `eval_ocr_pipeline_xml.py` script from `pero` repository. Be sure to correctly set PYTHONPATH and install dependencies for `pero` repository for the utility to work. Other script can be used if takes the same arguments. In other cases output data can be of course compared manually after processing.
+Changes happen on the `develop` branch. The rules every change follows are in [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).

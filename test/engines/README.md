@@ -1,6 +1,6 @@
 # Engine tests
 
-An engine does the actual work for one kind of config section: a layout method, the line cropper, an OCR network, a decoder, the language model. The tests here build it directly (from its own config section where it reads one) and cover every option it has; `consistency/` checks it against a frozen model, input and output (see `consistency/README.md`). Every engine gets both, unless it cannot have a meaningful consistency check; where a test is missing, its cell says why instead of naming a file.
+An engine does the actual work for one kind of config section: a layout method, the line cropper, an OCR network, a decoder, the language model. The tests here build it directly (from its own config section where it reads one) and cover every option it has; `consistency/` checks it against a frozen model, input and output (see `consistency/README.md`). Every engine gets both, unless it cannot have a meaningful consistency check; where a test is missing, its cell says why instead of naming a file. The rules for both: `docs/CONTRIBUTING.md`, "Tests".
 
 | stage | engine | engine tests | consistency check |
 |---|---|---|---|

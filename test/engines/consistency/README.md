@@ -1,13 +1,8 @@
 # Engine consistency checks: frozen model, input and output
 
-Each check here is of the same kind: a **frozen model**, a **frozen input** and the **frozen output** that an earlier version of pero-ocr produced, all committed. The check runs the current code with the frozen model on the frozen input and requires the frozen output. So it fails when:
+Each check here runs one engine with a **frozen model** on a **frozen input** and requires the **frozen output** that an earlier version of pero-ocr produced, all committed. What the checks are for: `docs/testing.md`, "Consistency checks"; what must hold, when to regenerate the data and what to do when a check fails: `docs/CONTRIBUTING.md`, "Consistency checks". This file says what the checks hold and how to work with them.
 
-- a model **exported by an older pero-ocr, torch or brnolm** no longer loads or behaves differently, or
-- the **engine code or a library** changes what the engine returns, even slightly.
-
-The checks are small and run in about a second, so they show such changes long before a run on real data does.
-
-The engines with a check, in the order of the engine table in `../README.md` (which also says why the others have none). The models are tiny stand-ins without trained weights (see "Why tiny models" below); their output is a deterministic function of the input:
+The engines with a check, in the order of the engine table in `../README.md` (which also says why the others have none). The models are tiny stand-ins without trained weights (`docs/testing.md`, "Tiny models instead of real ones"); their output is a deterministic function of the input:
 
 | stage | engine | check | model | model behaviour and frozen input | frozen output |
 |---|---|---|---|---|---|
@@ -27,16 +22,6 @@ The checks share:
 - `data/<engine>/`: the committed frozen data;
 - `data/regenerate.py`: the script that writes `data/`; all code used only for regenerating is in it, including the frozen inputs (the models themselves are in `test/tiny_models.py`, because the engine tests build fresh copies of them in every session).
 
-The general engine tests are one level up in `test/engines/`.
-
-## Why
-
-The engine tests one level up run on tiny stand-in models that the test session builds **fresh** from the current code, and they check behaviour with expectations written in the test. That leaves two gaps:
-
-- A model built from the current code can never notice that the current code stopped accepting models built by an older one. A change to how the engine reads the json, a renamed method the engine calls, or a torch upgrade that cannot load older torchscript files would all break models already deployed in production, yet every test using fresh models would still pass.
-- An expectation written in a test checks what its author thought of, often with a tolerance. A change in the exact numbers an engine returns goes unnoticed, although on real pages it changes the recognized text. For example, opencv 5 changed `cv2.remap` so that about 6 % of the line-crop pixels differ by up to 3 grey levels, which changed 0.1 to 0.5 % of the characters on real pages; the general cropper tests still pass with opencv 5.
-
-The frozen data closes both gaps: the models act like models exported in the past, and the outputs record exactly what the engines returned in the past.
 
 ## What is in `data/`
 
@@ -52,59 +37,23 @@ Each `data/<engine>/` holds:
 
 Every config names its model `model.pt`. The checks run on CPU, where the OCR and layout engines append `.cpu` to the checkpoint path, so their file is `model.pt.cpu` (`regenerate.py` deletes the `model.pt` that `test/tiny_models.py` writes next to it); the language model and the reading-order sorter load `model.pt` itself (the sorter would replace `cuda` with `cpu` in the name, and `model.pt` has none).
 
-The inputs are reasonable cases that the current code handles. Cases it cannot handle yet are known bugs or limits with strict `xfail` tests in the general tests, for example line shapes the cropper cannot straighten (`test/engines/test_line_cropper.py`). When the code learns to handle them, add them here as new cases.
-
-The inputs are committed, not generated in the check, so that a check depends only on the engine it checks. The cropper's page, for example, is drawn with opencv, the very library whose changes its check has to catch.
-
 ## How outputs are compared
 
-Text, integers and crops (uint8) must match **exactly**. Floats (logits, baselines, log-probabilities) must match up to a relative and absolute tolerance of 1e-5 (`FLOAT_TOLERANCE` in `frozen_engines.py`): that ignores the last bits of float arithmetic, which can differ between torch builds, but not any change of behaviour. With numpy 2 instead of 1.24 all checks pass; with opencv 5 the cropper check fails.
-
-The frozen outputs record **current** behaviour, not ideal behaviour. For example, the LM output with weight 0.4 includes the known bug that `BagOfHypotheses.best_hyp()` ignores the LM weight. A fix of such a bug changes the output on purpose, and the frozen output is then regenerated with `--outputs-only` (see below).
-
-## Upgrading a stand-in
-
-The stand-ins start simple and grow when a test needs a code path they cannot reach yet (the ParseNet stand-in got real line heights, line ends and separators this way). There is always one class per engine in `test/tiny_models.py`, upgraded in place, never an old and a new one side by side. The frozen data follows:
-
-- While a frozen model was made in the current environment (same torch, practically the same pero-ocr), an upgrade regenerates its engine completely: nothing of value is lost, since the old export is not older in any way that matters.
-- Once a frozen model is genuinely old (an older torch or pero-ocr made it), an upgrade adds a new `data/<engine>_<variant>/` with its own check next to it and keeps the old directory. The old one keeps guarding what it is for: that a real past export still loads and gives the same output. It can still be refreshed with `--outputs-only`, but no longer regenerated completely, since its model class is gone.
-
-## Why tiny models
-
-pero-ocr's engines are mostly plumbing around a network: reading the engine json, finding and loading the checkpoint, padding and batching line crops, decoding, turning outputs into logits and confidences, and building the `PageLayout`. That plumbing is what breaks when code changes. Real models are a poor fit for testing it:
-
-- They weigh hundreds of MB, and many of them are not public.
-- They need a GPU to run in reasonable time.
-- Their output is hard to predict, so a test can only check "something came out".
-
-pero-ocr loads every network as a torchscript file and only calls it through a fixed interface: `forward(...)`, `encode` / `adapt` / `decode_step` for the transformer, or `model(x, h)` / `init_hidden()` / `decoder(o)` for the LM. So a tiny module that implements the same interface goes through exactly the same engine code as a real model. It fits in a few KB, runs on CPU in milliseconds, and gives an output a test can predict exactly.
-
-"Ink" means **bright** pixels, so the test images (`test/synthetic.py`) are bright text on black, the inverse of real documents. The reason is padding: the engines fill everything that is not image with zeros, which is black. The OCR engines pad shorter lines of a batch to the width of the longest one, the layout engine pads the page to a size divisible by its downsampling, and the line cropper fills the part of a line outside the page with black. Real models learned to ignore that padding; the stand-ins cannot learn. If dark pixels were ink, the padding would read as text: extra characters at the end of every line shorter than its batch, a baseline along the padded page border, and outputs that depend on how lines happen to be batched. With bright ink, padding is simply "no ink", and the expected outputs stay exact.
-
-Real models are still needed to check recognition quality. That is the job of the GPU tier (the benchmark, `benchmark/`), not of these checks.
+Text, integers and crops (uint8) must match exactly; floats (logits, baselines, log-probabilities) up to a relative and absolute tolerance of 1e-5 (`FLOAT_TOLERANCE` in `frozen_engines.py`). The frozen outputs include known bugs: for example the LM output with weight 0.4 includes the bug that `BagOfHypotheses.best_hyp()` ignores the LM weight.
 
 ## Regenerating
-
-Regenerate **only on purpose**, name only the engines the change concerns, and commit the data together with the change that needs it:
 
     python test/engines/consistency/data/regenerate.py --outputs-only cropper   # the output changed on purpose
     python test/engines/consistency/data/regenerate.py lm                       # a new engine or stand-in, or a deliberate break of the model format
     python test/engines/consistency/data/regenerate.py                          # everything
 
-- **The output changes on purpose** (a fixed bug, a new logits format, a better cropper): use `--outputs-only`. It keeps the frozen model and input and recomputes only `output.npz`, so the model stays old and keeps checking that old models still load.
-- **The model format breaks on purpose** (models have to be re-exported): regenerate the engine completely. After that, its check compares the current code with itself until the model is old again, so anything the old model exercised is no longer protected.
-- **A new engine or stand-in**: add a runner to `frozen_engines.py` and an input to `regenerate.py`, then regenerate only that one.
+The script records the commit and library versions in each directory's `generated_with.json`. It works from any directory and always uses the `pero_ocr` of the checkout it lives in. It runs only in the basis environment (`requirements/lock.txt`) and refuses otherwise unless given `--any-environment`. All data was regenerated in the basis environment when it was introduced; before that it came from a development environment with shapely 2.1, which changes the `layout_cnn` and `layout_postprocessing` output.
 
-The script records the commit and library versions in each directory's `generated_with.json`. It works from any directory and always uses the `pero_ocr` of the checkout it lives in. pytest itself never writes to `data/`.
+## Adding a check
 
-Run it in the basis environment (`requirements/lock.txt`, issue #94); it refuses otherwise unless given `--any-environment`. The data then is what every live worker stack produces, and the tiny models are exported with the oldest torch they all load (models exported with a newer torch do not load in an older one; torch 1.11 even aborts the process). All data was regenerated in the basis environment when it was introduced; before that it came from a development environment with shapely 2.1, which changes the `layout_cnn` and `layout_postprocessing` output.
-
-## When a check fails
-
-1. Read the failure: it lists every output that changed, with the largest difference.
-2. If the change is **not intended**, fix the code, or pin the library version that caused it (e.g. opencv): deployed models depend on the old behaviour.
-3. If it **is intended**:
-   - a model no longer loads: this breaks every deployed model of that kind. Announce it, make sure the production models are re-exported, then regenerate the engine;
-   - the output changed: check what it does on real pages first. The models were trained on the old crops and tuned with the old decoding, so compare the recognition accuracy on the consistency page sample before and after. Then regenerate with `--outputs-only`.
-
-Never regenerate the data just to make a failing check pass.
+1. A tiny model in `test/tiny_models.py`, if the engine has a network.
+2. A runner in `frozen_engines.RUNNERS`, running the engine as production configures it (seeded, with a comment, if it uses randomness).
+3. The frozen input in `data/regenerate.py` (`INPUTS`, `MODELS`), with cases that reach every step production runs.
+4. `test_<engine>.py` with `check('<engine>')`.
+5. Its row in the table above and in `test/engines/README.md`.
+6. `python test/engines/consistency/data/regenerate.py <engine>`, in the basis environment.
