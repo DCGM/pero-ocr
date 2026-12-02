@@ -30,6 +30,9 @@ The test suite above runs on CPU only and is for everybody: it needs no GPU, mod
 
 pero-ocr and its GitHub issues are public. Never put concrete production details into them (code, comments, docs, test data, commit messages, issues, PRs): no names of production models, machines, services or deployments, no concrete production results or measurements, no internal paths, page lists or data. General statements are fine: "tested in production", "known to change results in production", "a known problem in production". Anything concrete stays in private notes.
 
+- **Measurements on private data are production results**, including those of the GPU tier and the benchmark (its records, consistency reports, comparisons of environments or models). A comment or message that explains a limit or a constant (`TOLERANCES`, `HEAVY_PAGE_LIMITS`, `FRAME_CHANGE`, ...) says what was measured in general terms ("a change of libraries changes the text by a fraction of the warn limit", "rare under a change of libraries, common between two networks"), never the measured values, their dates or the versions compared. The numbers go to the maintainers' private notes (`pero-ocr-private`).
+- **Check before every commit, not before the push.** Published history cannot be cleaned without a force push, and a fix on top of unpushed commits still publishes the commits below it. Before committing, read the diff and the message for concrete numbers, names and paths; before pushing, check every unpushed commit (`git log -p origin/<branch>..HEAD`), and rewrite the ones that leak before they leave the machine.
+
 ## Where a test goes
 
 The tiers follow the call stack. Each tier tests its own logic and treats the tier below as a black box.
