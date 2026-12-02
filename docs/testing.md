@@ -9,9 +9,9 @@ what each folder holds and how to regenerate frozen data is in `test/README.md` 
 - **The test suite** (`pytest`, `test/`) runs on CPU only and is for everybody: it needs no GPU, no models and no
   external data, and it has no GPU tests. It checks the code: every engine, stage and output format, and with its
   consistency checks any change of their outputs caused by the code or by a library.
-- **The GPU tier** checks everything on the GPU and the recognition itself: the benchmark (`benchmark/`) with real
-  models on real pages, which are not public, compared with the records of the target branch. It runs before a pull
-  request is merged (`AGENTS.md`, "The GPU tier"; the rules of the benchmark: `docs/benchmark.md`).
+- **The GPU tier** checks what the CPU suite cannot: the engines on the GPU with real models on real pages, which are
+  not public. It uses the benchmark (`docs/benchmark.md`): records what the change produces and compares them with
+  the records of the target branch. It runs before a pull request is merged (below).
 
 **Every change keeps `pytest` green.** A test that fails because of a deliberate change is updated in the same change,
 never deleted or loosened to make it pass.
@@ -19,6 +19,24 @@ never deleted or loosened to make it pass.
 The tests are meant to pass in the basis environment (`requirements/lock.txt`), in which frozen data and golden files
 are also generated (below). Installs from the `pyproject.toml` ranges run the same suite; its consistency checks then
 tell whether their versions change any output.
+
+## The GPU tier: before a pull request is merged
+
+The GPU tier is the benchmark used as a test: `benchmark/infer/infer.py` records what the last commit of a pull request
+produces with real models on real pages, and `benchmark/consistency/consistency.py` compares the records with those of
+the target branch and fails on differences over its tolerances (`docs/benchmark.md`, "Comparing records"). Which
+benchmarks, registries and models it runs, and how, is described in the maintainers' private repository
+`pero-ocr-private` (its `AGENTS.md`). Contributors without access to it leave this tier to a maintainer.
+
+- **A pull request into `develop`** is merged only after the **develop tier** was run on its last commit: the develop
+  benchmark with its base registry, plus the extensions for what the change can influence.
+- **A pull request into `master`** (a release) is merged only after the **official tier** was run on its last commit.
+- A change pushed after the run that can influence the records needs a new run; a change of documentation or tests
+  only does not.
+- The description of the pull request ends with a `GPU tier` section (`.github/pull_request_template.md`): the
+  `summary.md` of each benchmark's consistency report (verdicts and the largest differences per stage, no unit
+  names), and for a FAIL or EXPECTED why the change is right. Nothing else concrete (the pull request is public): no
+  model names, pages or paths; the full report stays with the private records.
 
 ## The tiers follow the call stack
 
@@ -72,7 +90,7 @@ run on CPU in milliseconds, and their output is a deterministic function of the 
   ultralytics when it is installed.
 - **One class per network, upgraded in place.** When a test needs a code path a tiny model cannot reach, the model is
   upgraded (never an old and a new class side by side), and its frozen data follows (below).
-- Real models are still needed to check recognition quality: that is the GPU tier's job.
+- Real models are still needed to check recognition quality: that is the benchmark's job (`docs/benchmark.md`).
 
 ## Consistency checks
 

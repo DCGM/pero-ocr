@@ -6,14 +6,11 @@ Instructions for agents changing pero-ocr. The general rules, for people as well
 
 Before changing code or tests, read `docs/testing.md`: where a test goes, tiny models, consistency checks, regenerating frozen data, known bugs. How to run the tests: `test/README.md`. Every change keeps `pytest` green; a test is never deleted or loosened to make it pass.
 
-## The GPU tier: before a pull request is merged
+## The GPU tier
 
-The test suite above runs on CPU only and is for everybody: it needs no GPU, models or data, and has no GPU tests. Everything on the GPU is checked by the GPU tier, which runs the benchmark (`benchmark/infer/infer.py`; rules in `docs/benchmark.md`) with real models on real pages, which are not public, and compares its records with those of the target branch (`benchmark/consistency/consistency.py`, which fails on differences over its tolerances). Which benchmarks, registries and models it runs, and how, is described in the maintainers' private repository `pero-ocr-private` (its `AGENTS.md`). Contributors without access to it leave this tier to a maintainer.
-
-- **A pull request into `develop`** is merged only after the **develop tier** was run on its last commit: the develop benchmark with its base registry, plus the extensions for what the change can influence.
-- **A pull request into `master`** (a release) is merged only after the **official tier** was run on its last commit.
-- A change pushed after the run that can influence the records needs a new run; a change of documentation or tests only does not.
-- The description of the pull request ends with a `GPU tier` section (`.github/pull_request_template.md`): the `summary.md` of each benchmark's consistency report (verdicts and the largest differences per stage, no unit names), and for a FAIL or EXPECTED why the change is right. Nothing else concrete (the PR is public, see below): no model names, pages or paths; the full report stays with the private records.
+A pull request is merged only after the GPU tier was run on its last commit, and its description ends with the `GPU
+tier` section of `.github/pull_request_template.md`: read `docs/testing.md`, "The GPU tier", before opening or updating
+a pull request.
 
 ## Dependencies: the lock and pyproject.toml
 
