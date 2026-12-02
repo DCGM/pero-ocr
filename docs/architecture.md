@@ -185,20 +185,11 @@ it reads only the logits it can run on logits stored earlier, without the image.
 
 ## Output formats
 
-Every format is written from the `PageLayout` alone, by methods of the data model:
-
-| format | written by | read by | notes |
-|---|---|---|---|
-| PAGE XML (2019, 2013) | `PageLayout.to_pagexml` | `PageLayout.from_pagexml` (also from other tools) | regions, lines with baselines, text, confidences, reading order |
-| ALTO XML (v2, v4.4) | `PageLayout.to_altoxml` | `PageLayout.from_altoxml` | adds words: each line's text is force-aligned to its CTC logits (`pero_ocr/core/force_alignment.py`) to place the words |
-| logits | `PageLayout.save_logits` | `PageLayout.load_logits` | a pickled dict: line ID → sparse logits, plus `line_characters` and `logit_coords`; for decoding later and for ALTO from stored logits (compatibility between library versions: `docs/dependencies.md`) |
-| rendered image | `PageLayout.render_to_image` | | regions and lines drawn on the page, optionally with their order and categories |
-| line images | `parse_folder.py` | | every line crop as a jpg, or into an LMDB |
-| two-layer PDF | `pero_ocr/document_ocr/pdf_production.py` | | the image with an invisible text layer (`user_scripts/produce_2layer_pdf.py`) |
-| music | `pero_ocr/music/` | | transcribed music pages exported to MusicXML and MIDI (`user_scripts/export_music.py`) |
-
-The output files are pero-ocr's interface to the services and tools that use it, so the exporters are guarded by
-golden files (`docs/testing.md`, "Consistency checks").
+Every format is read into and written from the `PageLayout` alone, by methods of the data model (`to_pagexml`,
+`to_altoxml`, `save_logits`, `render_to_image` and their readers): PAGE XML, ALTO, logits, a rendered image, line
+images, a two-layer PDF and music. What each holds, what is read back and the known flaws:
+`docs/input-and-output.md`. The output files are pero-ocr's interface to the services and tools that use it, so the
+exporters are guarded by golden files (`docs/testing.md`, "Consistency checks").
 
 ## Running it
 

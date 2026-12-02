@@ -94,6 +94,7 @@ for region in page_layout.regions:
 
 ## Documentation
 - [`docs/architecture.md`](docs/architecture.md): how pero-ocr works, from the main point to how to extend it.
+- [`docs/input-and-output.md`](docs/input-and-output.md): what pero-ocr reads and writes: page images, PAGE XML, ALTO, logits, line images.
 - [`pero_ocr/README.md`](pero_ocr/README.md): every option of an engine's `config.ini` and of an OCR model's json.
 - [`docs/`](docs/README.md): the other documents: testing, dependencies, the benchmark, the contributing rules.
 - [`test/README.md`](test/README.md): running the tests (`pytest`, CPU only, no models or data needed).
