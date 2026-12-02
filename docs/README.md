@@ -30,6 +30,7 @@ Every fact is written in one place; everywhere else links to it.
 
 | document | for whom |
 |---|---|
+| [`testing.md`](testing.md) | whoever changes pero-ocr or its tests: the CPU suite and its tiers, tiny models, consistency checks, known bugs |
 | [`benchmark.md`](benchmark.md) | whoever works with the benchmark (`benchmark/`) or changes anything in pero-ocr that can influence it |
 
-How the tests are organised is in `test/README.md`, how the benchmark is run in `benchmark/README.md`.
+How to run the tests is in `test/README.md`, how to run the benchmark in `benchmark/README.md`.
