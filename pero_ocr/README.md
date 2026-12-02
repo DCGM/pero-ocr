@@ -1,8 +1,45 @@
 # Configuration reference
 
-Every option pero-ocr reads from an engine's `config.ini` and from an OCR model's json, with its default. What the
+Every option pero-ocr reads from an engine's `config.ini` and from an OCR model's json, with its default: first what
+is needed to process pages with an engine that is already set up, then the sections that make up the engine. What the
 stages and engines do and how they fit together is in `docs/architecture.md`; this file is the list to look things up
 in.
+
+## Processing pages: `parse-folder` and `[PARSE_FOLDER]`
+
+With an engine ready, this is all that is needed: `parse-folder -c <engine>/config.ini -i <images> --output-xml-path
+<output>` (`user_scripts/parse_folder.py`) processes every page of a folder with the engine. The inputs and outputs are
+set on the command line or in the `[PARSE_FOLDER]` section of the configuration; the command line takes precedence.
+The paths are relative to the working directory.
+
+| option | command line | meaning |
+|---|---|---|
+| `INPUT_IMAGE_PATH` | `-i` | the folder of page images; every file with an extension other than `.xml` and `.logits` is read |
+| `INPUT_XML_PATH` | `-x` | the folder of input PAGE XML, `<page>.xml`; without images, the pages to process are listed from here |
+| `INPUT_LOGIT_PATH` | `--input-logit-path` | the folder of input logits, `<page>.logits` (only with `INPUT_XML_PATH`) |
+| `OUTPUT_XML_PATH` | `--output-xml-path` | write PAGE XML |
+| `OUTPUT_ALTO_PATH` | `--output-alto-path` | write ALTO XML |
+| `OUTPUT_LOGIT_PATH` | `--output-logit-path` | write logits |
+| `OUTPUT_RENDER_PATH` | `--output-render-path` | write the page with its layout drawn on it |
+| `OUTPUT_RENDER_ORDER` | `--output-render-order` | number the regions and lines in the render; the command line always overrides the config (#96) |
+| `OUTPUT_RENDER_CATEGORY` | `--output-render-category` | write the category of every non-text region in the render; overridden as above |
+| `OUTPUT_LINE_PATH` | `--output-line-path` | write every line crop as a jpg, or into an LMDB if the path contains `lmdb` |
+| `LOGGING_LEVEL` | | `WARNING` by default |
+
+Only on the command line:
+
+| option | meaning |
+|---|---|
+| `-c`, `--config` | the engine's `config.ini` (required) |
+| `-s`, `--skip-processed` | skip the pages already written to every output folder asked for (PAGE XML, logits, render) |
+| `--skipp-missing-xml` | with `-x`, skip the images that have no PAGE XML |
+| `--output-transcriptions-file-path` | write the text of every line to one file: `<page>-<line id>.jpg <text>` per line |
+| `--word-splitters` | the characters that mark a word hyphenated at a line end, as one string (e.g. `-`); ALTO then gives both parts the whole word (`SUBS_CONTENT`). Not set: no word is joined (`PageLayout.to_altoxml` itself defaults to `-`) |
+| `--device` | `gpu` (default) or `cpu` |
+| `--gpu-id` | the GPU to use; without it, the first free GPU is claimed (safe-gpu) |
+| `--process-count` | pages processed in parallel processes; works mostly for line cropping only |
+
+## How the configuration is read
 
 The configuration is read with Python's `configparser`:
 
@@ -11,7 +48,7 @@ The configuration is read with Python's `configparser`:
 - **Lists** are JSON: `CATEGORIES = ["text", "logo"]`.
 - **Paths** (`MODEL_PATH`, `OCR_JSON`, `LM`) are relative to the folder of `config.ini` (the `config_path` given to
   `PageParser`); absolute paths are used as they are. The paths in `[PARSE_FOLDER]` are relative to the working
-  directory.
+  directory (above).
 - **Required** options have no default: an engine without them fails to build or to run.
 - **`USE_CPU = yes`** runs that section's network on the CPU whatever device `PageParser` was given. An OCR model on the
   CPU is loaded from its checkpoint with `.cpu` appended (`<checkpoint>.cpu`).
@@ -176,21 +213,3 @@ A line that cannot be cropped gets a black crop and a warning.
 
 The decoder takes the characters from `[OCR] OCR_JSON` (so a configuration with numbered OCR sections cannot use it,
 #96) and needs CTC logits.
-
-## `[PARSE_FOLDER]`
-
-Read by `user_scripts/parse_folder.py` only. Every path can also be given on the command line, which takes precedence.
-
-| option | command line | meaning |
-|---|---|---|
-| `INPUT_IMAGE_PATH` | `-i` | the folder of page images; every file with an extension other than `.xml` and `.logits` is read |
-| `INPUT_XML_PATH` | `-x` | the folder of input PAGE XML, `<page>.xml`; without images, the pages to process are listed from here |
-| `INPUT_LOGIT_PATH` | `--input-logit-path` | the folder of input logits, `<page>.logits` (only with `INPUT_XML_PATH`) |
-| `OUTPUT_XML_PATH` | `--output-xml-path` | write PAGE XML |
-| `OUTPUT_ALTO_PATH` | `--output-alto-path` | write ALTO XML |
-| `OUTPUT_LOGIT_PATH` | `--output-logit-path` | write logits |
-| `OUTPUT_RENDER_PATH` | `--output-render-path` | write the page with its layout drawn on it |
-| `OUTPUT_RENDER_ORDER` | `--output-render-order` | number the regions and lines in the render; the command line always overrides the config (#96) |
-| `OUTPUT_RENDER_CATEGORY` | `--output-render-category` | write the category of every non-text region in the render; overridden as above |
-| `OUTPUT_LINE_PATH` | `--output-line-path` | write every line crop as a jpg, or into an LMDB if the path contains `lmdb` |
-| `LOGGING_LEVEL` | | `WARNING` by default |
