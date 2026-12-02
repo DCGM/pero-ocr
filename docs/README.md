@@ -13,6 +13,7 @@ Every fact is written in one place; everywhere else links to it.
 | `docs/<topic>.md` | what a part is, why it is built so | concepts, design, the reasons for the rules, how the part is checked |
 | `<subpackage>/README.md` | how to use a part | commands, options, inputs, output layout, examples, common errors |
 | `AGENTS.md` | what an agent must do, and which document to read before which work | instructions for agents only; for general rules, pointers here |
+| `CHANGELOG.md` | what changed in each release | the release notes, one section per release; the GitHub Release of a version carries a copy of its section, made once when the version is released (the one exception to a single copy: release notes are not edited afterwards) |
 | docstrings and comments | how a module works | the details of one module; documents point to the module instead of repeating it |
 
 - **`docs/` or a README:** a sentence that would change when a flag or a file is renamed belongs in the README; one
