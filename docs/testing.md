@@ -62,8 +62,8 @@ plumbing is what breaks when code changes, and real models are a poor fit for te
 many are not public, they need a GPU to run in reasonable time, and their output is hard to predict, so a test can only
 check that something came out.
 
-pero-ocr loads every network as a torchscript file and calls it only through a fixed interface (`forward(...)`;
-`encode` / `adapt` / `decode_step` for the transformer; `model(x, h)` / `init_hidden()` / `decoder(o)` for the LM). So
+pero-ocr loads every network as a torchscript file and calls it only through a fixed interface
+(`docs/architecture.md`, "The networks"). So
 the tests use tiny torchscript modules with the same interface (`test/tiny_models.py`: ParseNet, CTC, transformer,
 reading-order transformer, brnolm LM). They go through exactly the same engine code as a real model, fit in a few KB,
 run on CPU in milliseconds, and their output is a deterministic function of the input, which `test/synthetic.py` draws

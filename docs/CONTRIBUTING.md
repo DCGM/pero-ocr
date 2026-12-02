@@ -48,6 +48,18 @@ code, comments, docs, test data, commit messages, issues or pull requests.
   (pull requests into other branches do not need it): open the pull request with `gh pr create --template
   gpu_tier.md`, or add `?template=gpu_tier.md` to the URL of the page that opens it, or copy the section.
 
+## Documentation
+
+- **A change updates the documents that describe it, in the same change.** Each fact is written in one place
+  (`docs/README.md`, "Where documentation goes"), so the place to update is the one that says it:
+  - a config option or a key of the OCR model's json added, changed or removed: `pero_ocr/README.md`;
+  - a `parse-folder` option: its `--help` and `pero_ocr/README.md`;
+  - what is read or written (PAGE XML, ALTO, logits, the other outputs): `docs/input-and-output.md`, together with the
+    regenerated golden files;
+  - a new engine, stage, network interface or output format: `docs/architecture.md`;
+  - a known bug or odd behaviour that a document mentions: that document, when the bug is fixed.
+- **No production details in any document** (above, "The repository is public").
+
 ## Tests
 
 - **Every change keeps `pytest` green**, in the basis environment (`requirements/lock.txt`). A test that fails because

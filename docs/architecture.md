@@ -213,16 +213,37 @@ The package:
 | `pero_ocr/music/` | the music export |
 | `user_scripts/` | the command line tools |
 
+## The networks: what a model must provide
+
+pero-ocr loads its networks as TorchScript modules (the YOLO detector aside, which ultralytics loads) and calls only
+the methods below, so any model exported to TorchScript with them works without a change of code. Images reach the networks with the channels in the order OpenCV
+reads them (BGR) and, unless said otherwise, as float values from 0 to 1. On the CPU, the CTC, transformer and
+ParseNet engines load the file with `.cpu` appended to its name (`<checkpoint>.cpu`), the region sorter the file with
+`cuda` in its name replaced by `cpu`.
+
+| engine | called as | input | output |
+|---|---|---|---|
+| CTC OCR | `model(x)`, or `model(x, embed_ids)` when the json sets `embed_id` | `x`: `[lines, 3, line_px_height, width]`, the crops padded to a common width (a multiple of 32, plus 32 px on each side); `embed_ids`: `[lines]` of int64 | logits `[lines, characters + 1, width / 4]`, the blank last; the 4× subsampling is assumed for every network (#110). `embed_id = mean` needs the model's `embeddings_layer` |
+| transformer OCR (`exported: true`) | `encode(x)`, `adapt(encoded)`, then `decode_step(encoded, prefix)` once per character | `x`: as for CTC, in the dtype of the model's weights, at least 1088 px wide; `prefix`: `[lines, steps]` int64, the characters so far, starting with the sentence boundary (the index after the last character) | logits of the next character `[lines, characters + 2]`: the characters, the sentence boundary (ends the line), an ignored symbol |
+| ParseNet (`LAYOUT_CNN`) | `model(x)` | `x`: `[1, 3, height, width]`, the page scaled down, padded to multiples of 64 | a pair whose first item is the maps `[1, 5, height, width]`: text height above and below the baseline (in map pixels), baseline probability, baseline end points, region borders |
+| region sorter (`REGION_SORTER_TRANSFORMER`) | `model(boxes, query_types, image)` | `boxes`: `[1, MAX_BBOX_COUNT, 4]` float, each region's `left, top, right, bottom` relative to the page size (0 to 1), zero padded; `query_types`: `[1, MAX_BBOX_COUNT]` int64, region or padding; `image`: `[1, 3, h, w]` uint8, the page resized to the configured size | `[MAX_BBOX_COUNT, MAX_BBOX_COUNT]` scores of which region follows which; the order is the most likely path through them |
+| language model (`[DECODER] LM`) | a brnolm model exported to TorchScript (loaded with brnolm's `torchscript_import`): `model.init_hidden(batch)`, `model(x, h)`, `decoder(h)`, and its `vocab` | `x`: `[batch, 1]` int64, the next character as an index of `vocab` (characters, with `</s>` and the line start); `h`: the state | `model` returns the new state, `decoder` the log-probabilities of the next character over `vocab` |
+
+The tiny models of the tests (`test/tiny_models.py`) implement each of these interfaces in a few lines; they are the
+smallest working examples.
+
 ## Extending pero-ocr
 
 Every extension follows the rules in `docs/CONTRIBUTING.md`; above all, a new engine gets engine tests and a
-consistency check, and its outputs must not depend on the pages processed before it.
+consistency check, its outputs must not depend on the pages processed before it, and the documents that describe what
+it changes are updated with it: a new option in `pero_ocr/README.md`, a new engine or network here, a new format in
+`docs/input-and-output.md`.
 
 ### A new model for an existing engine
 
-Needs no code. A new CTC or transformer network is exported to TorchScript with the interface the engine calls and
-described by its json (checkpoint, characters, crop height); a new ParseNet or region sorter is exported the same way
-and named by `MODEL_PATH`. The engine configuration then points to it.
+Needs no code. A new CTC or transformer network is exported to TorchScript with the interface the engine calls ("The
+networks", above) and described by its json (`pero_ocr/README.md`: checkpoint, characters, crop height); a new
+ParseNet or region sorter is exported the same way and named by `MODEL_PATH`. The engine configuration then points to it.
 
 ### A new layout engine
 

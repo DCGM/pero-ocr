@@ -9,6 +9,10 @@ any change, and the document for the part you change (`docs/README.md` lists the
 - Before changing code or tests, read `docs/testing.md`; how to run the tests: `test/README.md`.
 - Before opening or updating a pull request, read `docs/CONTRIBUTING.md`, "Branches and pull requests" (the GPU tier
   and the `GPU tier` section of the description).
+- Before adding, changing or removing a config option, a key of the OCR model's json or a `parse-folder` option,
+  read `pero_ocr/README.md`, and update it in the same change.
+- Before changing what pero-ocr reads or writes (PAGE XML, ALTO, logits, the other outputs), read
+  `docs/input-and-output.md`, and update it in the same change.
 - Before changing a dependency, a version bound in `pyproject.toml` or the lock, read `docs/dependencies.md`.
 - Before changing the benchmark (`benchmark/`) or anything in pero-ocr that can influence what it records (an engine,
   the page parser, the cropper, the decoders, loading models), read `docs/benchmark.md`; how to run it:
