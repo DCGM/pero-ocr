@@ -66,16 +66,12 @@ out before each page:
   objects in the parser to their values after loading (`PageState`), stops the run when a list, dict or array of
   theirs changed in place (a restore cannot undo that), and seeds numpy's and Python's random generators from the page
   name, so random tie-breaks (the layout engine's, issue #100) are the same in every run.
-- A change to pero-ocr that keeps anything from one page to the next (a cache, an adapted setting, the text or state
-  of the previous page, a counter that changes results), or a change of the benchmark code that does, must be reset
-  there. `PageState` resets pero-ocr's object attributes by itself. State it cannot see (module globals, class
-  attributes, settings or caches of torch, numpy, opencv or other libraries) is reset in `start_page()` explicitly,
-  with a comment saying what and why.
+- `PageState` sees only the attributes of pero-ocr's objects. State it cannot see (module globals, class attributes,
+  settings or caches of torch, numpy, opencv or other libraries) has to be reset in `start_page()` explicitly; what a
+  change must reset, and how to check it, is in `docs/CONTRIBUTING.md`, "The benchmark".
 - TorchScript's fuser is switched off (`TORCHSCRIPT_FUSER = no`, the only change `infer.py` makes to an engine's
   config besides the `RUN_*` switches of its stage): with it on, pero-ocr's default, a model's output on the GPU
   depends slightly on the pages processed before it in the same process.
-- Check it when adding an engine or changing one: process the same pages once in a longer sequence and once each
-  after other predecessors; their records must be identical (apart from the creation times in PAGE XML).
 
 pero-ocr itself does keep state across pages in production, where one parser processes many pages: `LAYOUT_CNN`
 starts every page at the downsample it adapted to on the page before, and a decoder with `CARRY_H_OVER` primes the
@@ -122,7 +118,7 @@ measures is in its module (`benchmark/consistency/layout.py`, `cropper.py`, `ocr
 
 - **The limits are the noise of one engine under other code.** `TOLERANCES` has a warn and a fail limit per judged
   measure; the warn limits lie above the differences a change of libraries alone gives. Each limit says in a comment
-  what it was set from, in general terms (`AGENTS.md`, "Public repository").
+  what it was set from, in general terms (`docs/CONTRIBUTING.md`, "The repository is public").
 - **A unit is judged by its total over all pages**, the only row that can fail. A page list or a page at most warns:
   it shows where the unit differs (on a small list a single line would be several per cent). A page past
   `HEAVY_PAGE_LIMITS`, which a total over many pages could dilute, is marked `HEAVY`; each such limit applies only

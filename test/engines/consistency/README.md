@@ -1,6 +1,6 @@
 # Engine consistency checks: frozen model, input and output
 
-Each check here runs one engine with a **frozen model** on a **frozen input** and requires the **frozen output** that an earlier version of pero-ocr produced, all committed. What the checks are for, what must hold, when to regenerate the data and what to do when a check fails: `docs/testing.md`, "Consistency checks". This file says what the checks hold and how to work with them.
+Each check here runs one engine with a **frozen model** on a **frozen input** and requires the **frozen output** that an earlier version of pero-ocr produced, all committed. What the checks are for: `docs/testing.md`, "Consistency checks"; what must hold, when to regenerate the data and what to do when a check fails: `docs/CONTRIBUTING.md`, "Consistency checks". This file says what the checks hold and how to work with them.
 
 The engines with a check, in the order of the engine table in `../README.md` (which also says why the others have none). The models are tiny stand-ins without trained weights (`docs/testing.md`, "Tiny models instead of real ones"); their output is a deterministic function of the input:
 

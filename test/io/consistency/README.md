@@ -1,6 +1,6 @@
 # IO consistency checks: golden IO files
 
-This directory checks that pero-ocr keeps **writing** the same files and can still **read** the files it wrote before. It holds the checks and the committed data they compare against. Why golden files, what must hold, when to regenerate and what to do when a check fails: `docs/testing.md`, "Consistency checks".
+This directory checks that pero-ocr keeps **writing** the same files and can still **read** the files it wrote before. It holds the checks and the committed data they compare against. Why golden files: `docs/testing.md`, "Consistency checks"; what must hold, when to regenerate and what to do when a check fails: `docs/CONTRIBUTING.md`, "Consistency checks".
 
 | file | what |
 |---|---|
@@ -53,7 +53,7 @@ The pages are designed to cover the features the exporters handle:
 
 Timestamps (`Created`, `LastChange`, `processingDateTime`) change on every run, so they are replaced by `MASKED`, both in the files and when comparing. XML is compared after parsing, so whitespace does not matter. Logits are compared by content (keys, matrix type, dtype, shape, values) and by pickle protocol. The code for this is in `golden_io.py`.
 
-The files record current behaviour, known flaws included (`docs/testing.md`): for example, ALTO coordinates can be negative, and words placed without logits run past the end of the line. Each such flaw has a strict `xfail` test in `test/io/`.
+The files record current behaviour, known flaws included (`docs/CONTRIBUTING.md`): for example, ALTO coordinates can be negative, and words placed without logits run past the end of the line. Each such flaw has a strict `xfail` test in `test/io/`.
 
 ## Regenerating
 

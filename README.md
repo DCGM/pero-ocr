@@ -94,11 +94,7 @@ for region in page_layout.regions:
 
 
 ## Contributing
-Working changes are expected to happen on `develop` branch, so if you plan to contribute, you better check it out right during cloning:
-
-```
-git clone -b develop git@github.com:DCGM/pero-ocr.git pero-ocr
-```
+Changes happen on the `develop` branch. The rules every change follows are in [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md).
 
 ### Testing
 Currently, only unittests are provided with the code. Some of the code. So simply run your preferred test runner, e.g.:

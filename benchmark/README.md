@@ -1,9 +1,9 @@
 Benchmark
 =========
 
-How to run the benchmark, its options and the layout of its files. What it is for, how it is built and the rules that
-keep its records trustworthy are in `docs/benchmark.md`; read it before changing the benchmark or anything in pero-ocr
-that can influence what it records.
+How to run the benchmark, its options and the layout of its files. What it is for, how it is built and what keeps its
+records trustworthy are in `docs/benchmark.md`, the rules for changing it or anything in pero-ocr that can influence
+what it records in `docs/CONTRIBUTING.md`, "The benchmark"; read both before such a change.
 
 Three separate steps. A benchmark is a folder of pages, optionally with test lists and page lists; a registry names
 the engines to run on one benchmark.

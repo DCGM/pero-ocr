@@ -14,7 +14,7 @@ matters to deployed models that were trained and tuned on the old behaviour.
 
 - **pero-ocr on its own: the lock.** `requirements/lock.txt` pins one set of versions for Python 3.8, 3.9 and 3.10. It
   is the recommended way to run pero-ocr and the **basis environment**: the tests are meant to pass in it, frozen data
-  and golden files are generated only in it (`docs/testing.md`; the regeneration scripts refuse otherwise), and the
+  and golden files are generated only in it (`docs/CONTRIBUTING.md`; the regeneration scripts refuse otherwise), and the
   Docker image installs it.
 
       pip install -r requirements/lock.txt && pip install --no-deps -e .
@@ -38,27 +38,18 @@ How this was established is in issue #94 ("Stable dependency basis").
 the GEOS headers; and torch does not support TorchScript, which pero-ocr loads every network with, on Python 3.14.
 With a newer shapely forced, the CPU suite passes apart from the frozen checks that shapely 2.1 changes (issue #97).
 
-## Bounds in pyproject.toml
+## Bounds and the lock
 
-- **Lower bounds** are the oldest releases known to give the lock's results.
-- **Upper bounds exist only for known problems**: a release that changes results (a failing consistency check, or a
-  difference in the benchmark beyond its tolerances) or does not install. Each carries a comment in `pyproject.toml`
-  saying what goes wrong and in which issue; that comment is the only place that says it.
-- **Everything else stays open**, so downstream projects are not held back without a reason.
-- **Every lock pin stays inside the ranges.**
-- **A bound is added only for a measured problem, and dropped when evaluation shows it is no longer needed.**
+The rules for the bounds in `pyproject.toml` and for moving the lock are in `docs/CONTRIBUTING.md`, "Dependencies".
+Their reasons:
 
-## Moving the lock or a bound
-
-The lock moves only through an evaluation, as in issue #99, never as a routine upgrade:
-
-1. Install the candidate versions and run the CPU suite. Its consistency checks show at once whether any engine output
-   or output format changes (`docs/testing.md`, "Consistency checks").
-2. Record the benchmark with the same commit in both environments (free runs) and compare them
-   (`docs/benchmark.md`): whether the change stays at the noise level on real pages, on every engine and on the GPUs
-   in use.
-3. Recompile the lock (`requirements/lock.in`), move or add the bounds with their comments, and regenerate the frozen
-   data only if the new environment becomes the basis (`docs/testing.md`, "Regenerating frozen data").
+- **Upper bounds only for known problems**, so that projects depending on pero-ocr are not held back without a
+  reason and get current releases. Each bound's comment in `pyproject.toml` is the only record of what goes wrong
+  with the releases it excludes.
+- **The lock moves only through an evaluation**, because a new release can change results without any change in the
+  code (above). The CPU suite's consistency checks show at once whether an engine output or an output format changes
+  (`docs/testing.md`, "Consistency checks"); free benchmark runs of the same commit in both environments show
+  whether the change stays at the noise level on real pages (`docs/benchmark.md`). Issue #99 is such an evaluation.
 
 ## Changes that are not about results
 

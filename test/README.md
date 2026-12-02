@@ -1,7 +1,8 @@
 # Tests
 
-How to run the tests and what each folder holds. Why the suite is built this way, where a new test goes, and the rules
-for consistency checks and known bugs are in `docs/testing.md`.
+How to run the tests and what each folder holds. Why the suite is built this way and where a new test goes are in
+`docs/testing.md`; the rules every change follows (consistency checks, frozen data, known bugs) in
+`docs/CONTRIBUTING.md`.
 
     pip install -r requirements/lock.txt && pip install --no-deps -e .   # the basis environment (Python 3.8-3.10)
     pytest                       # everything (CPU, no models or external data, ~60 s)

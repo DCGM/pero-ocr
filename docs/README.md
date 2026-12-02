@@ -9,7 +9,8 @@ Every fact is written in one place; everywhere else links to it.
 | where | answers | holds |
 |---|---|---|
 | `README.md` (top) | what pero-ocr is and how to start | installation, a quick start, models, citation, links to the rest |
-| `docs/<topic>.md` | what a part is, why it is built so, what must hold | concepts, design, rules and their reasons, how to check that a rule holds |
+| `docs/CONTRIBUTING.md` | what every change must follow | every rule for contributors, complete, so that no other file has to be read to know them |
+| `docs/<topic>.md` | what a part is, why it is built so | concepts, design, the reasons for the rules, how the part is checked |
 | `<subpackage>/README.md` | how to use a part | commands, options, inputs, output layout, examples, common errors |
 | `AGENTS.md` | what an agent must do, and which document to read before which work | instructions for agents only; for general rules, pointers here |
 | docstrings and comments | how a module works | the details of one module; documents point to the module instead of repeating it |
@@ -23,13 +24,16 @@ Every fact is written in one place; everywhere else links to it.
   README, and `AGENTS.md` points to them with the work they concern ("before changing anything under `benchmark/`, read
   `docs/benchmark.md`"). At most a rule that an agent breaks without noticing that a pointer applies is repeated there
   in one line. A folder whose agent instructions apply only to it can have its own `AGENTS.md`.
+- **Rules for contributors go into `docs/CONTRIBUTING.md`**, stated completely; a topic document explains them and
+  refers to them instead of restating them.
 - **Public repository:** no document names production models, machines or deployments, or gives production results,
-  internal paths or data (`AGENTS.md`, "Public repository").
+  internal paths or data (`docs/CONTRIBUTING.md`, "The repository is public").
 
 ## Documents
 
 | document | for whom |
 |---|---|
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | whoever changes pero-ocr: the rules every change follows |
 | [`testing.md`](testing.md) | whoever changes pero-ocr or its tests: the CPU suite and its tiers, tiny models, consistency checks, known bugs |
 | [`dependencies.md`](dependencies.md) | whoever installs pero-ocr, depends on it, or changes a dependency, a bound or the lock |
 | [`benchmark.md`](benchmark.md) | whoever works with the benchmark (`benchmark/`) or changes anything in pero-ocr that can influence it |

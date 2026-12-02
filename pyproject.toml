@@ -25,7 +25,7 @@ classifiers=[
 ]
 
 # Ranges for using pero-ocr as a dependency of other projects; to run pero-ocr on its own, install
-# requirements/lock.txt. What the bounds mean, what was tested and how they move: docs/dependencies.md.
+# requirements/lock.txt. The rules for the bounds: docs/CONTRIBUTING.md; what was tested: docs/dependencies.md.
 dependencies = [
     "numpy>=1.21,<2.5",  # 2.5 returns complex eigenvectors from linalg.eig, which DETECT_STRAIGHT_LINES_IN_REGIONS cannot use (TypeError, #97); only reachable on Python >= 3.11
     "opencv-python>=4.11,<5",  # 4.5.5 changes the line crops slightly (#94); 5.x changes them by about a grey level (cv2.remap) and fails the frozen line-cropper check, the OCR changes only at noise level (#99)
