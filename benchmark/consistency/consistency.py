@@ -47,13 +47,15 @@ For every benchmark both hold and every unit both hold, on the pages both units 
                     slices of the crop), of a transformer its steps up to the first character the texts differ in
                     (after it the steps predict different characters); frames of one side only are not compared; the
                     lines whose logits changed their length (frames; a transformer's steps on lines with the same
-                    text) or their charset (symbols; not compared frame by frame), as a share of those lines; on the
+                    text), as a share of those lines; the charset (a line of another charset compared on the symbols
+                    both charsets have, each side's probabilities renormalized over them); on the
                     lines with logits, the text change counted only on characters as confident as each of
                     CONF_LEVELS on both sides (0: all of them). The outputs: the ALTO words of the lines both
                     output, compared as the layout's lines (paired by IoU; moved when the shifts of their start and
-                    end add up to more than WORD_SHIFT_REL h, more for a word whose length changed; F1 judged); the charset of the logits by its
-                    characters (any change fails); each side's PAGE XML text and ALTO words against its records (a
-                    mismatch in new fails).
+                    end add up to more than WORD_SHIFT_REL h, more for a word whose length changed; F1 judged); the
+                    charset of the logits: the symbols not in both (only in base, only in new), the largest over the
+                    lines (any difference fails); each side's PAGE XML text and ALTO words
+                    against its records (a mismatch in new fails).
                     On the annotated lines (the lines of the test lists) separately: their text change (over the
                     reference characters; a line one side did not output counts as empty) and the CER of either side
                     against the references (as score.py computes it, also modernized), with its change. The logits are compared only on

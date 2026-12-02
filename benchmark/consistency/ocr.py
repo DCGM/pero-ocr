@@ -28,15 +28,15 @@ TOLERANCES = {
         # the ALTO words: F1 of those that did not move (see WORD_SHIFT_REL); a change of libraries stays above the
         # warn limit (words split, merged or reshaped by a changed text); a broken alignment moves most words of a line
         'alto_words_f1': (0.995, 0.95),
-        # a line whose logits name other characters, or in another order: its text cannot be trusted
-        'logits_charset_changed_ratio': (None, 0),
+        # logits of another charset (charset_diff: the symbols not in both): another model's output, or a broken export
+        'logits_charset_diff': (None, 0),
         # the new side's outputs disagree with its records (PAGE XML text, ALTO words): a broken export
         'outputs_mismatch_new_ratio': (None, 0),
     },
 }
 # DECODER: as OCR, without the logits (it writes none)
 TOLERANCES['DECODER'] = {k: v for k, v in TOLERANCES['OCR'].items()
-                         if k not in ('frames_changed_ratio', 'logits_charset_changed_ratio')}
+                         if k not in ('frames_changed_ratio', 'logits_charset_diff')}
 LOWER_IS_WORSE = {'alto_words_f1'}
 
 # {measure: (limit, (size, least))} (see consistency.py, HEAVY_PAGE_LIMITS). 5 % of the page's text changed, on a page
@@ -57,14 +57,14 @@ HEAVY_PAGE_LIMITS = {
 HEAVY_PAGE_LIMITS['DECODER'] = HEAVY_PAGE_LIMITS['OCR']
 
 # Added up over pages as the largest, not summed
-SUM_MAX = set()
+SUM_MAX = {'logits_charset_diff'}  # a model's charset is the same on every line
 INFER_DROP = set()  # infer.py's per page differences not written
 
 # Comparing two different engines (see consistency.py, --base-unit): the measures that rank the pages shown, worst
 # first, each (measure, lower is worse): a page is shown for a measure when it differs at all (text change and a worse
 # CER, plain or modernized, above 0, ALTO words F1 below 1). The confidence and the logits are compared as for one
 # engine (what each says about the same input), the logit frames only between two models of the same kind (CTC or
-# transformer) and on lines of the same charset
+# transformer); two charsets on the symbols both have (shared_symbols)
 SHOW_BY = {stage: [('text_change_ratio', False), ('cer_change', False), ('cer_modern_change', False),
                    ('alto_words_f1', True)] for stage in STAGES}
 
@@ -277,15 +277,46 @@ def logprobs(sparse):
     return dense - np.log(np.exp(dense).sum(axis=1, keepdims=True)), stored
 
 
-def frame_changes(a, b):
+FILLERS = range(0x100000, 0x110000)  # the private-use plane the charsets fill their unused output slots with
+
+
+def charset_diff(chars_a, chars_b):
+    """How far two charsets of a line's logits are apart: the characters not in both (only in base and only in new),
+    without the fillers of unused output slots (FILLERS: placeholders, never characters). Their order does not matter:
+    each side's logits come with its own charset (frames are compared by character, shared_symbols)."""
+    def characters(chars):
+        return {c for c in chars or [] if not (len(c) == 1 and ord(c) in FILLERS)}
+    return len(characters(chars_a) ^ characters(chars_b))
+
+
+def shared_symbols(chars_a, chars_b):
+    """(columns of base, columns of new) of the symbols both charsets have, matched by character, in the base's order;
+    None when a side's charset is not known."""
+    if not chars_a or not chars_b:
+        return None
+    at = {c: j for j, c in enumerate(chars_b)}
+    shared = [(j, at[c]) for j, c in enumerate(chars_a) if c in at]
+    return np.array([j for j, _ in shared], dtype=int), np.array([k for _, k in shared], dtype=int)
+
+
+def frame_changes(a, b, columns=None):
     """The change of every frame (step) of a line's logits: the total variation of its probabilities, 1/2 sum |p_new -
     p_base|, 0 to 1; None when the shapes differ. In probabilities, not log-probabilities: a CTC frame whose most likely
     character flips (blank and a letter swapping by one frame, the text the same) changes its log-probabilities by ~8,
-    the small probabilities of noise hardly at all."""
+    the small probabilities of noise hardly at all. With columns (shared_symbols; two charsets): only the symbols both
+    have, each side's probabilities renormalized over them (the symbols of one side only, mostly of low probability,
+    left out)."""
     (la, _), (lb, _) = logprobs(a), logprobs(b)
-    if la.shape != lb.shape:
+    if columns is None:
+        if la.shape != lb.shape:
+            return None
+        return 0.5 * np.abs(np.exp(la) - np.exp(lb)).sum(axis=1)
+    if la.shape[0] != lb.shape[0] or not len(columns[0]):
         return None
-    return 0.5 * np.abs(np.exp(la) - np.exp(lb)).sum(axis=1)
+    pa, pb = np.exp(la)[:, columns[0]], np.exp(lb)[:, columns[1]]
+    pa /= np.maximum(pa.sum(axis=1, keepdims=True), 1e-300)
+    pb /= np.maximum(pb.sum(axis=1, keepdims=True), 1e-300)
+    return 0.5 * np.abs(pa - pb).sum(axis=1)
 
 
 # The annotated lines
@@ -377,23 +408,29 @@ def compare_text_page(base, new, page, kind, refs, logits_dirs=None, outputs=Non
         # every line both output, with logits on both sides: the same input, and what each side's signal says about it
         (la, ca), (lb, cb) = load_logits(base, kind, page), load_logits(new, kind, page)
         paired = [i for i in la.keys() & lb.keys() if i in a and i in b]
-        # the charset: its characters and their order (a swapped charset keeps its size); a line of another charset is
-        # not compared frame by frame
-        other = {i for i in paired if la[i].shape[1] != lb[i].shape[1] or list(ca.get(i) or []) != list(cb.get(i) or [])}
-        sums['_charset_lines'] = len(paired)
-        sums['_logits_charset_changed'] = len(other)
+        # the charset: the symbols that differ (charset_diff), the largest over the lines; a line of another charset is
+        # compared on the symbols both charsets have (shared_symbols)
+        diff = {i: charset_diff(ca.get(i), cb.get(i)) if (ca.get(i) or cb.get(i))
+                else int(la[i].shape[1] != lb[i].shape[1]) for i in paired}
+        # frames are matched by character wherever the charsets are not the same list (other symbols, or another order)
+        other = {i for i in paired
+                 if list(ca.get(i) or []) != list(cb.get(i) or []) or la[i].shape[1] != lb[i].shape[1]}
+        if paired:
+            sums['logits_charset_diff'] = max(diff.values())
         # the frames (steps) compared (compared_frames): CTC the frames both have, a transformer its steps up to the
         # first character the texts differ in; those of one side only are not compared, not counted as changed
         changes = []
         for i in paired:
-            if i in other or steps is None:
+            if steps is None:
+                continue
+            columns = shared_symbols(ca.get(i), cb.get(i)) if i in other else None
+            if i in other and columns is None:
                 continue
             n = compared_frames(a[i][0], b[i][0], la[i].shape[0], lb[i].shape[0], steps)
-            changes.append(frame_changes(la[i][:n], lb[i][:n]))
+            changes.append(frame_changes(la[i][:n], lb[i][:n], columns))
         # the lines whose logits changed their length (frames, steps; reported): CTC every line compared, a
         # transformer those with the same text (with another text its steps are another number anyway)
-        length = [i for i in paired
-                  if i not in other and steps is not None and (not steps or a[i][0] == b[i][0])]
+        length = [i for i in paired if steps is not None and (not steps or a[i][0] == b[i][0])]
         sums['_logits_lines'] = len(length)
         sums['_logits_length_changed'] = sum(la[i].shape[0] != lb[i].shape[0] for i in length)
         changes = [c for c in changes if c is not None]
@@ -435,8 +472,6 @@ def measures(t):
         out['chars_c90'] = t['_text_change_c90_ratio_chars']
     if t.get('_logits_lines'):
         out['logits_length_changed_ratio'] = ratio(t['_logits_length_changed'], t['_logits_lines'])
-    if t.get('_charset_lines'):
-        out['logits_charset_changed_ratio'] = ratio(t['_logits_charset_changed'], t['_charset_lines'])
     if t.get('_words_base') is not None:
         tp, moved, nb, nn = (t.get(k, 0) for k in ('_words_tp', '_words_moved', '_words_base', '_words_new'))
         fp = nn - tp - moved
@@ -590,7 +625,7 @@ MEASURE_COLS = {
             ('frames_changed_ratio', 'logit frames changed (of compared)'),
             ('frames_changed_large_ratio', 'logit frames changed a lot (of compared)'),
             ('logits_length_changed_ratio', 'logits length changed'),
-            ('logits_charset_changed_ratio', 'logits charset changed (lines with logits)'),
+            ('logits_charset_diff', 'logits charset: symbols that differ'),
             ('alto_words_f1', 'ALTO words F1'), ('alto_words_moved', 'ALTO words moved'),
             ('alto_words_fn', 'ALTO words FN'), ('alto_words_fp', 'ALTO words FP'),
             ('outputs_mismatch_new_ratio', 'outputs disagree, new (of lines)'),
@@ -624,7 +659,7 @@ STAGE_COLS = {
             'lines_changed_ratio', 'lost_added_lines_ratio', 'lines_lost', 'lines_added',
             'conf_changed_ratio', 'conf_changed_large_ratio',
             'frames_changed_ratio', 'frames_changed_large_ratio', 'logits_length_changed_ratio',
-            'logits_charset_changed_ratio',
+            'logits_charset_diff',
             'alto_words_f1', 'alto_words_precision', 'alto_words_recall', 'alto_words_fn', 'alto_words_moved',
             'alto_words_fp', 'outputs_mismatch_new_ratio', 'outputs_mismatch_base_ratio',
             'ann_text_change_ratio', 'cer_base', 'cer_new', 'cer_change', 'cer_modern_base', 'cer_modern_new',
