@@ -5,7 +5,7 @@ Three separate steps. A benchmark is a folder of pages, optionally with test lis
 the engines to run on one benchmark.
 
 1. **Inference** (`infer.py --registry <registry>`) runs the registry's engines on its benchmark's pages with the code of
-   the current commit and records what they produce in `$PERO_INFERENCE/<commit>/<benchmark>/`. It is not a test. A run fills in only the units that
+   the current commit and records what they produce in `$PERO_OCR_EVALUATION/<commit>/<benchmark>/`. It is not a test. A run fills in only the units that
    are missing, so engines can be added to any commit's records later (check out the commit, run `infer.py`).
    The script (`infer/infer.py`) plans, runs and records the units; how a stage runs and what it records is in its
    own module next to it (`layout.py`, `cropper.py`, `ocr.py`, `decoder.py`). The OCR and decoder units write their
@@ -27,9 +27,9 @@ Inputs, given as environment variables or options:
 | variable | content |
 |---|---|
 | `--registry` | the registries to run (`.yaml` files, anywhere): each names its benchmark and the engines (below) |
-| `PERO_TEST_DATA` | the data folder: one folder per benchmark (below) |
-| `PERO_TEST_MODELS` | the engines: `<STAGE>/<name>/`, a `config.ini` with the sections of its stage and the files they refer to (`STAGE`: `LAYOUT_PARSER`, `LINE_CROPPER`, `OCR`, `DECODER`) |
-| `PERO_INFERENCE` | the records, one folder per commit, one folder per benchmark in it |
+| `PERO_OCR_BENCHMARKS` (`--benchmarks-dir`) | the benchmarks folder: one folder per benchmark (below) |
+| `PERO_OCR_MODELS` (`--models-dir`) | the model storage: `<STAGE>/<name>/`, a `config.ini` with the sections of its stage and the files they refer to (`STAGE`: `LAYOUT_PARSER`, `LINE_CROPPER`, `OCR`, `DECODER`) |
+| `PERO_OCR_EVALUATION` (`--evaluation-dir`) | the records, one folder per commit, one folder per benchmark in it |
 
 The data, the engines and the registries are not public; the benchmarks' definition (lists, page metadata, how they
 were made) and the registries are kept privately with the data, and the maintainers' private repository
@@ -62,7 +62,7 @@ which engines are benchmarked for a purpose (the official benchmark of every com
 and are kept apart from the benchmarks and the engines; one benchmark can have several registries:
 
 ```yaml
-BENCHMARK: example                                    # the benchmark: a folder of the data folder
+BENCHMARK: example                                    # the benchmark: a folder of the benchmarks folder
 
 LAYOUT_PARSER:
   - example.parsenet.2020-01-01
@@ -79,7 +79,7 @@ DECODER:
     OCR: example.ctc.2020-01-01                       # the OCR engines whose output it decodes
 ```
 
-- An engine's folder is `<STAGE>/<name>/` in the engines folder. The configs are used as they are; `infer.py` only
+- An engine's folder is `<STAGE>/<name>/` in the model storage. The configs are used as they are; `infer.py` only
   sets the `RUN_*` switches of `[PAGE_PARSER]` to the engine's stage, and `TORCHSCRIPT_FUSER = no`: with
   TorchScript's fuser on (pero-ocr's default), a model's output on the GPU depends slightly (about 1e-5) on the pages
   processed before it in the same process, so a page would get different numbers in a full run, a resumed run and a
@@ -148,7 +148,7 @@ spreads the units over them (`--jobs` layout and OCR units on each, the decoders
 Official and free runs:
 
 - **Official** (the default): what a commit produces, for the published benchmark and the consistency tests. The
-  working tree must be clean; the records go to `$PERO_INFERENCE/<commit>/`.
+  working tree must be clean; the records go to `$PERO_OCR_EVALUATION/<commit>/`.
 - **Free** (`--out <folder>`): the same run into any folder, not bound to the commit: another Python environment,
   uncommitted code, one's own engines or data, a trial on a few pages (`--pages N`). `<folder>/<benchmark>/run.json`
   records the commit, the uncommitted changes and the command of every run into it. Score it with
@@ -276,7 +276,7 @@ See the docstring of `infer.py` for what each unit records.
 Consistency
 -----------
 
-`consistency/consistency.py --base <commit> [--new <commit>]` (each a commit with records in `$PERO_INFERENCE` or a
+`consistency/consistency.py --base <commit> [--new <commit>]` (each a commit with records in `$PERO_OCR_EVALUATION` or a
 free run's folder; `--new` defaults to the current commit) compares, for every benchmark and unit both records hold, the
 pages both units hold. The script runs the units, adds up and judges; what each stage compares, its measures and
 limits are in its own module next to it (`layout.py`, `cropper.py`, `ocr.py` for OCR and decoder), which share only
@@ -343,7 +343,7 @@ OCR run) and compare the two units:
 
     python benchmark/infer/infer.py --registry compare.yaml --out ~/bench/new_net
     python benchmark/consistency/consistency.py --base-unit ~/bench/new_net/<benchmark>/OCR/<old>@<cropper> \
-        --new-unit ~/bench/new_net/<benchmark>/OCR/<new>@<cropper> --out <folder> [--data <data>]
+        --new-unit ~/bench/new_net/<benchmark>/OCR/<new>@<cropper> --out <folder> [--benchmarks-dir <benchmarks>]
 
 The folder is laid out as a unit's above (`report.md`, `pages.tsv`, `page_lists.tsv`, `run.json`,
 `pages_that_differ*/`). Units of the same engine are judged as usual. Two different engines are not judged: there are

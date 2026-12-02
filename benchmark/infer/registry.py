@@ -15,7 +15,7 @@ THRESHOLD = 'FILTER_CONFIDENT_LINES_THRESHOLD'
 
 
 def registry_benchmark(path):
-    """The benchmark a registry runs on: its BENCHMARK, the name of a folder of --data."""
+    """The benchmark a registry runs on: its BENCHMARK, the name of a folder of --benchmarks-dir."""
     try:
         import yaml
     except ImportError:
@@ -26,7 +26,7 @@ def registry_benchmark(path):
         data = yaml.safe_load(f) or {}
     name = data.get('BENCHMARK') if isinstance(data, dict) else None
     if not isinstance(name, str) or not name or os.sep in name or name.startswith('.'):
-        sys.exit(f'{path}: BENCHMARK must name the benchmark it runs on (a folder of --data), got {name!r}')
+        sys.exit(f'{path}: BENCHMARK must name the benchmark it runs on (a folder of --benchmarks-dir), got {name!r}')
     return name
 
 
@@ -87,9 +87,9 @@ class Engine:
 
 
 class Registry:
-    """A registry (any .yaml file, given with --registry): BENCHMARK, the benchmark it runs on (a folder of --data),
+    """A registry (any .yaml file, given with --registry): BENCHMARK, the benchmark it runs on (a folder of --benchmarks-dir),
     and for every stage (LAYOUT_PARSER, LINE_CROPPER, OCR, DECODER) its engines, by name; an
-    engine's folder is <STAGE>/<name>/ in the engines folder. An engine is a list item, or a key with what it runs on:
+    engine's folder is <STAGE>/<name>/ in the model storage. An engine is a list item, or a key with what it runs on:
         LINE_CROPPER: <names>    OCR engines: the croppers whose line crops it reads (required)
         OCR: <names>             DECODER engines: the OCR runs whose output it decodes (required); <ocr>, or
                                  <ocr>@<cropper> for an OCR engine listed with several croppers

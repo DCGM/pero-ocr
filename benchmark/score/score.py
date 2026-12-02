@@ -2,7 +2,7 @@
 """Score the inference records of one commit against the test lists of each benchmark.
 
     python benchmark/score/score.py                          # the records of the current commit, every benchmark
-    python benchmark/score/score.py --commit <hash>          # any commit with records in $PERO_INFERENCE
+    python benchmark/score/score.py --commit <hash>          # any commit with records in $PERO_OCR_EVALUATION
     python benchmark/score/score.py --benchmarks main        # only some benchmarks
     python benchmark/score/score.py --out ~/bench/try1       # the records of a free run (infer.py --out)
 
@@ -51,20 +51,20 @@ def write_report(path, commit, dataset_name, env, text_rows, lists):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--data', default=os.environ.get('PERO_TEST_DATA'))
-    p.add_argument('--results', default=os.environ.get('PERO_INFERENCE'))
+    p.add_argument('--benchmarks-dir', default=os.environ.get('PERO_OCR_BENCHMARKS'))
+    p.add_argument('--evaluation-dir', default=os.environ.get('PERO_OCR_EVALUATION'))
     p.add_argument('--commit', help='records folder name (default: the current commit)')
     p.add_argument('--out', help='the folder of a free run (infer.py --out) instead of a commit')
     p.add_argument('--benchmarks', nargs='*', help='only these benchmarks')
     args = p.parse_args()
-    if not args.data or not (args.results or args.out):
-        sys.exit('--data and --results or --out (or PERO_TEST_DATA and PERO_INFERENCE) are required')
+    if not args.benchmarks_dir or not (args.evaluation_dir or args.out):
+        sys.exit('--benchmarks-dir and --evaluation-dir or --out (or PERO_OCR_BENCHMARKS and PERO_OCR_EVALUATION) are required')
     if args.out:
         root, label = args.out, os.path.basename(os.path.normpath(args.out))
     else:
         label = args.commit or subprocess.run(['git', '-C', REPO, 'rev-parse', 'HEAD'], check=True,
                                               capture_output=True, text=True).stdout.strip()
-        root = os.path.join(args.results, label)
+        root = os.path.join(args.evaluation_dir, label)
     if not os.path.isdir(root):
         sys.exit(f'no records in {root}')
     found = sorted(n for n in os.listdir(root) if os.path.isfile(os.path.join(root, n, 'benchmark.json')))
@@ -74,7 +74,7 @@ def main():
     if not found:
         sys.exit(f'no records in {root} (a benchmark\'s records are a folder with benchmark.json)')
     for name in found:
-        records, dataset = os.path.join(root, name), os.path.join(args.data, name)
+        records, dataset = os.path.join(root, name), os.path.join(args.benchmarks_dir, name)
         if args.benchmarks and name not in args.benchmarks:
             continue
         if not os.path.isdir(os.path.join(dataset, 'test_lists')):

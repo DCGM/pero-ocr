@@ -9,9 +9,9 @@ commit.
     python benchmark/infer/infer.py --registry R.yaml --prune-logits  # delete the OCR logits no decoder still needs
     python benchmark/infer/infer.py --registry R.yaml --out ~/bench/try1    # a free run: any code, environment, engines
 
-A registry (a .yaml file anywhere, see Registry) names the benchmark it runs on (BENCHMARK, a folder of the data
-folder) and the engines to run on it. Official runs (the default) record what a commit produces: the working tree
-must be clean and the records go to <PERO_INFERENCE>/<commit>/<benchmark>/. A free run (--out) writes the same
+A registry (a .yaml file anywhere, see Registry) names the benchmark it runs on (BENCHMARK, a folder of the
+benchmarks folder) and the engines to run on it. Official runs (the default) record what a commit produces: the working tree
+must be clean and the records go to <PERO_OCR_EVALUATION>/<commit>/<benchmark>/. A free run (--out) writes the same
 structure into any folder without looking at the commit, for experiments (another Python environment, uncommitted
 code, one's own engines or data); it records the commit, the uncommitted changes and the command in
 <folder>/<benchmark>/run.json.
@@ -32,14 +32,16 @@ Inference is not a test: it only records what the code at this commit produces. 
 records into the benchmark, and benchmark/consistency/consistency.py compares the records of two commits.
 
 Inputs (environment variables or options):
-    --registry         the registries to run, one per benchmark
-    PERO_TEST_DATA     the data folder: one folder per benchmark, <benchmark>/images/<page>.<ext>,
-                       <benchmark>/page_xml/<page>.xml (the input layout; the croppers crop its lines), and the page
-                       lists the registries name; a page is named by its file name. The test lists are read by score.py.
-    PERO_TEST_MODELS   the engines: <STAGE>/<name>/ with a config.ini holding the stage's section and the files it
-                       refers to (STAGE: LAYOUT_PARSER, LINE_CROPPER, OCR, DECODER)
-    PERO_INFERENCE     the records of official runs: <PERO_INFERENCE>/<commit>/<benchmark>/ (a free run:
-                       <--out>/<benchmark>/)
+    --registry                             the registries to run, one per benchmark
+    PERO_OCR_BENCHMARKS, --benchmarks-dir  the benchmarks folder: one folder per benchmark, <benchmark>/images/
+                                           <page>.<ext>, <benchmark>/page_xml/<page>.xml (the input layout; the
+                                           croppers crop its lines), and the page lists the registries name; a page is
+                                           named by its file name. The test lists are read by score.py.
+    PERO_OCR_MODELS, --models-dir          the model storage: <STAGE>/<name>/ with a config.ini holding the stage's
+                                           section and the files it refers to (STAGE: LAYOUT_PARSER, LINE_CROPPER,
+                                           OCR, DECODER)
+    PERO_OCR_EVALUATION, --evaluation-dir  the records of official runs: <PERO_OCR_EVALUATION>/<commit>/<benchmark>/
+                                           (a free run: <--out>/<benchmark>/)
 
 Guards: adding to existing records (resuming a run, adding units or pages) is refused when it would mix them, unless
 the guard's flag forces it; every forced addition is noted in <benchmark>/forced.json (what differed, when, where):
@@ -451,7 +453,7 @@ def write_report(out, commit):
 
 def adopt_source(value, results):
     """The records to adopt from: a free run's folder (holding <benchmark>/ folders), or a commit with records in
-    --results. Returns (folder, commit or None); the commit of a free run is the one its run.json names, per
+    --evaluation-dir. Returns (folder, commit or None); the commit of a free run is the one its run.json names, per
     benchmark (adopt_units)."""
     if os.path.isdir(value):
         return value, None
@@ -636,9 +638,9 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
     pending = order(todo, registry)
     todo_ids = {u.id for u in todo}
     os.makedirs(os.path.join(out, 'logs'), exist_ok=True)
-    base = [sys.executable, os.path.abspath(__file__), '--exact', '--data', args.data, '--models', args.models,
+    base = [sys.executable, os.path.abspath(__file__), '--exact', '--benchmarks-dir', args.benchmarks_dir, '--models-dir', args.models_dir,
             '--registry', registry.path, '--crop-workers', '0', '--decoder-jobs', '1'] + \
-           (['--out', args.out] if args.out else ['--results', args.results]) + \
+           (['--out', args.out] if args.out else ['--evaluation-dir', args.evaluation_dir]) + \
            (['--pages', str(args.pages)] if args.pages else []) + \
            (['--force-environment'] if args.force_environment else []) + \
            (['--force-commit'] if args.force_commit else []) + \
@@ -745,9 +747,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--registry', nargs='+', metavar='REGISTRY',
                    help='the registries to run (.yaml files; each names its benchmark, BENCHMARK)')
-    p.add_argument('--data', default=os.environ.get('PERO_TEST_DATA'), help='the benchmarks: one folder each')
-    p.add_argument('--models', default=os.environ.get('PERO_TEST_MODELS'))
-    p.add_argument('--results', default=os.environ.get('PERO_INFERENCE'), help='the records of official runs')
+    p.add_argument('--benchmarks-dir', default=os.environ.get('PERO_OCR_BENCHMARKS'), help='the benchmarks: one folder each')
+    p.add_argument('--models-dir', default=os.environ.get('PERO_OCR_MODELS'))
+    p.add_argument('--evaluation-dir', default=os.environ.get('PERO_OCR_EVALUATION'), help='the records of official runs')
     p.add_argument('--out', help='a free run into this folder: not bound to the commit (experiments)')
     p.add_argument('--units', nargs='*', default=[''], help='unit id prefixes to run, e.g. OCR/ DECODER/czech')
     p.add_argument('--exact', action='store_true', help='--units are exact unit ids; run them in this process (how the unit processes are started)')
@@ -801,7 +803,7 @@ def main():
                    help='add pages to a unit although its model (files or config) changed since it was recorded; '
                         'unit.json records the change ("engine_changes"). For development: such a unit mixes models')
     p.add_argument('--adopt-from', metavar='COMMIT_OR_FOLDER',
-                   help='take the --adopt units over from the records of this commit (in --results) or folder instead '
+                   help='take the --adopt units over from the records of this commit (in --evaluation-dir) or folder instead '
                         'of computing them; only when the code change does not touch their stages')
     p.add_argument('--adopt', nargs='*', default=[], metavar='PREFIX',
                    help='unit id prefixes to adopt (with --adopt-from), e.g. LINE_CROPPER/ OCR/ DECODER/')
@@ -825,9 +827,10 @@ def main():
     logging.basicConfig(level=logging.INFO, format='%(asctime)s %(name)s %(message)s')
     if not args.registry:
         sys.exit('--registry is required: the registries to run')
-    for name in ('data', 'models') + (() if args.out else ('results',)):
+    required = [('benchmarks_dir', 'PERO_OCR_BENCHMARKS'), ('models_dir', 'PERO_OCR_MODELS')]
+    for name, variable in required + ([] if args.out else [('evaluation_dir', 'PERO_OCR_EVALUATION')]):
         if not getattr(args, name):
-            sys.exit(f'--{name} (or its environment variable) is required')
+            sys.exit(f"--{name.replace('_', '-')} (or {variable}) is required")
     if args.pages and not args.out:
         sys.exit('--pages makes incomplete records: only in a free run (--out)')
     if args.keep_torchscript_fuser and not args.out:
@@ -838,18 +841,18 @@ def main():
         root = args.out
     else:
         folder_name = official_commit()
-        root = os.path.join(args.results, folder_name)
+        root = os.path.join(args.evaluation_dir, folder_name)
     work = []
     for path in args.registry:
         name = registry_benchmark(path)
         if any(d.name == name for d, *_ in work):
             sys.exit(f'--registry: two registries for the benchmark {name}; one run takes one registry per benchmark')
-        if not os.path.isdir(os.path.join(args.data, name)):
-            sys.exit(f'{path}: no benchmark {name} in {args.data}')
-        dataset = Dataset(os.path.join(args.data, name))
+        if not os.path.isdir(os.path.join(args.benchmarks_dir, name)):
+            sys.exit(f'{path}: no benchmark {name} in {args.benchmarks_dir}')
+        dataset = Dataset(os.path.join(args.benchmarks_dir, name))
         if args.pages:
             dataset.pages = dataset.pages[:args.pages]
-        registry = Registry(os.path.abspath(path), args.models, dataset)
+        registry = Registry(os.path.abspath(path), args.models_dir, dataset)
         out = os.path.join(root, name)
         all_units = {u.id: u for u in plan(registry, out, dataset)}
         if args.exact:
@@ -895,7 +898,7 @@ def main():
                         print(f'  orphan  {uid}  (not in the registry)')
         return
     if args.adopt:
-        source, source_commit = adopt_source(args.adopt_from, args.results)
+        source, source_commit = adopt_source(args.adopt_from, args.evaluation_dir)
         for dataset, registry, out, _, _ in work:
             os.makedirs(out, exist_ok=True)
             check_record(os.path.join(out, 'environment.json'), environment(), ENV_KEYS,

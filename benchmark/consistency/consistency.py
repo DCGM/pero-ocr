@@ -8,8 +8,8 @@
     python benchmark/consistency/consistency.py --base-unit <records>/<benchmark>/OCR/<a> --new-unit <...>/OCR/<b> \
         --out <folder>                                                             # two units, e.g. two networks
 
---base and --new are a commit with records in $PERO_INFERENCE, or the folder of a free run. Only the records are read
-(never score/); the benchmark data, when given (--data, PERO_TEST_DATA), only for detail: its page lists, to say on which
+--base and --new are a commit with records in $PERO_OCR_EVALUATION, or the folder of a free run. Only the records are read
+(never score/); the benchmark data, when given (--benchmarks-dir, PERO_OCR_BENCHMARKS), only for detail: its page lists, to say on which
 data a unit differs, and its test lists, to measure the annotated lines separately. Both are optional: without them
 every page is compared all the same and a unit is judged by its total over all pages.
 
@@ -159,7 +159,7 @@ def records_root(value, results):
     if os.path.isdir(value):
         return value, os.path.basename(os.path.normpath(value))
     if not results:
-        sys.exit(f'{value} is not a folder, and no --results (PERO_INFERENCE) to find a commit in')
+        sys.exit(f'{value} is not a folder, and no --evaluation-dir (PERO_OCR_EVALUATION) to find a commit in')
     folder = os.path.join(results, value)
     if not os.path.isdir(folder):
         sys.exit(f'no records of {value} in {results}')
@@ -714,10 +714,10 @@ def write_summary(path, info, unit_rows):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--base', help='a commit with records in --results, or a free run\'s folder')
+    p.add_argument('--base', help='a commit with records in --evaluation-dir, or a free run\'s folder')
     p.add_argument('--new', help='the same (default: the current commit)')
-    p.add_argument('--results', default=os.environ.get('PERO_INFERENCE'))
-    p.add_argument('--data', default=os.environ.get('PERO_TEST_DATA'), help='the benchmarks, optional: only their page lists and test lists, for detail')
+    p.add_argument('--evaluation-dir', default=os.environ.get('PERO_OCR_EVALUATION'))
+    p.add_argument('--benchmarks-dir', default=os.environ.get('PERO_OCR_BENCHMARKS'), help='the benchmarks, optional: only their page lists and test lists, for detail')
     p.add_argument('--benchmarks', nargs='*', help='only these benchmarks')
     p.add_argument('--expected', nargs='*', default=[],
                    help='units whose failure is a deliberate change: a unit name, a stage, or a glob over <STAGE>/<unit>')
@@ -732,14 +732,14 @@ def main():
     if args.base_unit or args.new_unit or args.out:
         if not (args.base_unit and args.new_unit and args.out) or args.base or args.new:
             sys.exit('--base-unit, --new-unit and --out go together, without --base and --new')
-        verdict = compare_pair(args.base_unit, args.new_unit, args.out, args.data, args.pages_to_show)
+        verdict = compare_pair(args.base_unit, args.new_unit, args.out, args.benchmarks_dir, args.pages_to_show)
         sys.exit(1 if verdict == FAIL else 0)
     if not args.base:
         sys.exit('--base is required (or --base-unit, --new-unit and --out)')
     new = args.new or subprocess.run(['git', '-C', REPO, 'rev-parse', 'HEAD'], check=True, capture_output=True,
                                      text=True).stdout.strip()
-    base_root, base_label = records_root(args.base, args.results)
-    new_root, new_label = records_root(new, args.results)
+    base_root, base_label = records_root(args.base, args.evaluation_dir)
+    new_root, new_label = records_root(new, args.evaluation_dir)
 
     def benchmarks(root):
         return {n for n in os.listdir(root) if os.path.isfile(os.path.join(root, n, 'benchmark.json'))}
@@ -754,7 +754,7 @@ def main():
     failed = False
     for name in found:
         rows, compat = compare_benchmark(name, os.path.join(base_root, name), os.path.join(new_root, name), base_label,
-                                 new_label, os.path.join(args.data, name) if args.data else None, args.expected)
+                                 new_label, os.path.join(args.benchmarks_dir, name) if args.benchmarks_dir else None, args.expected)
         print(f'{name}: {overall(rows)}')
         for w in compat:
             print(f'{name}: WARNING, logits compatibility: {w}', file=sys.stderr)
