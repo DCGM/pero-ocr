@@ -1,0 +1,196 @@
+# Configuration reference
+
+Every option pero-ocr reads from an engine's `config.ini` and from an OCR model's json, with its default. What the
+stages and engines do and how they fit together is in `docs/architecture.md`; this file is the list to look things up
+in.
+
+The configuration is read with Python's `configparser`:
+
+- **Booleans** are `yes` / `no` (also `true` / `false`, `on` / `off`, `1` / `0`). A boolean that is not set counts as
+  `no` unless a default is given below.
+- **Lists** are JSON: `CATEGORIES = ["text", "logo"]`.
+- **Paths** (`MODEL_PATH`, `OCR_JSON`, `LM`) are relative to the folder of `config.ini` (the `config_path` given to
+  `PageParser`); absolute paths are used as they are. The paths in `[PARSE_FOLDER]` are relative to the working
+  directory.
+- **Required** options have no default: an engine without them fails to build or to run.
+- **`USE_CPU = yes`** runs that section's network on the CPU whatever device `PageParser` was given. An OCR model on the
+  CPU is loaded from its checkpoint with `.cpu` appended (`<checkpoint>.cpu`).
+- **`CATEGORIES`** limits a section to the lines (or regions) of those categories; not set, or empty, means all. A line
+  without a category passes every filter (issue #96).
+
+## `[PAGE_PARSER]`
+
+Required: `PageParser` fails on a configuration without it.
+
+| option | default | meaning |
+|---|---|---|
+| `RUN_LAYOUT_PARSER` | `no` | run the `[LAYOUT_PARSER]` sections |
+| `RUN_LINE_CROPPER` | `no` | run the `[LINE_CROPPER]` sections |
+| `RUN_OCR` | `no` | run the `[OCR]` sections |
+| `RUN_DECODER` | `no` | run `[DECODER]` |
+| `FILTER_CONFIDENT_LINES_THRESHOLD` | `-1` (off) | after all stages, drop the lines whose transcription confidence is not above this value (lines without a confidence stay) |
+| `TORCHSCRIPT_FUSER` | not set (torch's default, on) | `no` turns off TorchScript's tensor-expression fuser for the whole process, so that a model's output on the GPU does not depend on the inputs processed before it (#96) |
+
+**Numbered sections.** `[LAYOUT_PARSER]`, `[LINE_CROPPER]` and `[OCR]` can also be given as `[LAYOUT_PARSER_1]`,
+`[LAYOUT_PARSER_2]`, ...; an unnumbered section runs first, then the numbered ones in the order of their numbers taken
+as strings (`_10` before `_2`, #96). `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs by number. `[DECODER]` is a
+single section.
+
+## `[LAYOUT_PARSER]`
+
+`METHOD` (required) chooses the engine; the other options depend on it.
+
+### `METHOD = LAYOUT_CNN`
+
+Regions and lines from ParseNet (`pero_ocr/layout_engines/cnn_layout_engine.py`).
+
+| option | default | meaning |
+|---|---|---|
+| `MODEL_PATH` | required | the ParseNet TorchScript model |
+| `DOWNSAMPLE` | required | the factor the page is scaled down by before the network |
+| `ADAPTIVE_DOWNSAMPLE` | `yes` | measure the text height on the first pass and run again at a downsample that suits it; the downsample found is kept for the next page (#96) |
+| `MAX_MEGAPIXELS` | required | the page is scaled down further if the network input would be larger |
+| `DETECTION_THRESHOLD` | required | the value of the baseline map (after subtracting line ends) above which a pixel counts as a baseline; also used by `ADJUST_BASELINES` |
+| `DETECT_REGIONS` | `no` | replace the page's regions by detected ones |
+| `DETECT_LINES` | `no` | replace the lines of the regions by detected ones |
+| `MULTI_ORIENTATION` | `no` | also detect on the page rotated by 90 and 270 degrees |
+| `MERGE_LINES` | `no` | merge lines of a region that continue each other |
+| `DETECT_STRAIGHT_LINES_IN_REGIONS` | `no` | replace the lines of each region by straight lines detected in it |
+| `ADJUST_HEIGHTS` | `no` | recompute every line's heights from the network's height maps |
+| `ADJUST_BASELINES` | `no` | refine every baseline on the network's maps |
+| `CATEGORIES` | all | the lines `ADJUST_HEIGHTS` and `ADJUST_BASELINES` apply to |
+| `LINE_END_WEIGHT` | `1.0` | how much the line-end map is subtracted from the baseline map, which splits lines that touch end to end |
+| `VERTICAL_LINE_CONNECTION_RANGE` | `5` | baseline pixels this close vertically (in map pixels) are joined into one line |
+| `SMOOTH_LINE_PREDICTIONS` | `yes` | smooth the baseline map (3×3 mean) before lines are traced |
+| `PARAGRAPH_LINE_THRESHOLD` | `0.3` | neighbouring lines whose penalty (distance, region separators between them) is below this value fall into one region |
+| `USE_CPU` | `no` | |
+
+### `METHOD = LAYOUT_YOLO`
+
+Regions as boxes from a YOLO detector (ultralytics, which has to be installed).
+
+| option | default | meaning |
+|---|---|---|
+| `MODEL_PATH` | required | the YOLO model |
+| `DETECTION_THRESHOLD` | required | the detection confidence boxes must reach |
+| `IMAGE_SIZE` | the model's | the input size: an integer, or a list `[height, width]` |
+| `CATEGORIES` | all | the classes kept as regions |
+| `LINE_CATEGORIES` | none | the classes whose box also becomes one line of its region |
+| `USE_CPU` | `no` | |
+
+The page's text regions stay; its other regions are replaced by the detected ones.
+
+### `METHOD = REGION_SORTER_SMART`, `REGION_SORTER_NAIVE`, `REGION_SORTER_TRANSFORMER`
+
+Put the regions in reading order.
+
+| method | option | default | meaning |
+|---|---|---|---|
+| `REGION_SORTER_SMART` | `CATEGORIES` | all | the regions to order; the others are left as they are |
+| | `FakeIntersectionParameter` | `0.1` | read but not used (#96) |
+| `REGION_SORTER_NAIVE` | `CATEGORIES` | all | as above |
+| | `ImageWidthDenominator` | `10` | regions closer than page width / this value fall into one column |
+| `REGION_SORTER_TRANSFORMER` | `MODEL_PATH` | required | the reading-order TorchScript model |
+| | `MAX_BBOX_COUNT` | required | how many regions the model sees; the others follow in their order |
+| | `IMAGE_WIDTH`, `IMAGE_HEIGHT` | required | the size of the page image given to the model |
+| | `USE_CPU` | `no` | only the exact value `yes` counts |
+
+### `METHOD = LINE_POSTPROCESSING`
+
+| option | default | meaning |
+|---|---|---|
+| `STRETCH_LINES` | required | extend each baseline at both ends by this many pixels (`0`: not at all), or `max`: to the region border |
+| `RESAMPLE_LINES` | `no` | resample the baselines to evenly spaced points |
+| `HEIGHTS_FROM_REGIONS` | `no` | take the line heights from the region |
+
+### `METHOD = LAYOUT_POSTPROCESSING`
+
+| option | default | meaning |
+|---|---|---|
+| `RETRACE_REGIONS` | `no` | redraw each region's polygon around its lines |
+
+### Other methods
+
+| method | options |
+|---|---|
+| `REGION_WHOLE_PAGE` | none: one region covering the page |
+| `REGION_SIMPLE_THRESHOLD` | none |
+| `LINES_SIMPLE_THRESHOLD` | `ADAPTIVE_THRESHOLD`, `BLOCK_SIZE`, `MINIMUM_LENGTH`, `IGNORED_BORDER_PIXELS`, no defaults |
+| `LINE_FILTER` | `FILTER_DIRECTIONS` (with `MODEL_PATH`), `FILTER_INCOMPLETE_PAGES`, `FILTER_PAGES_WITH_SHORT_LINES` (with `LENGTH_THRESHOLD`), `CATEGORIES`, `USE_CPU` |
+
+The last three are not covered by tests and may be dropped (#101, #102).
+
+## `[LINE_CROPPER]`
+
+| option | default | meaning |
+|---|---|---|
+| `LINE_HEIGHT` | required | the height of the crops in pixels; must be what the OCR model expects (`line_px_height` in its json) |
+| `LINE_SCALE` | required | scales the line heights: how much of the surroundings above and below the text the crop covers |
+| `INTERP` | `0` | the order of the polynomial fitted to the baseline; `0`: a cubic interpolation through its points |
+| `CATEGORIES` | all | the lines to crop |
+
+A line that cannot be cropped gets a black crop and a warning.
+
+## `[OCR]`
+
+| option | default | meaning |
+|---|---|---|
+| `OCR_JSON` | required | the OCR model's json (below) |
+| `METHOD` | CTC | `pytorch_ocr-transformer` for a transformer model; any other value or none: a CTC model |
+| `CATEGORIES` | all | the lines to read |
+| `SUBSTITUTE_OUTPUT` | `yes` | apply the model's `output_substitution_table` to the text |
+| `SUBSTITUTE_OUTPUT_ATOMIC` | `yes` | if a line cannot be substituted, keep the text of all lines unsubstituted (`no`: only that line's) |
+| `UPDATE_TRANSCRIPTION_BY_CONFIDENCE` | `no` | replace a line's text only if the new one is more confident; for running several OCR sections on the same lines |
+| `BEAM_SIZE` | `1` | transformer only: beam search width |
+| `BEAM_MERGING` | `best` | transformer only: how the beams are merged, `best` or `cn` (a confusion network) |
+| `USE_CPU` | `no` | |
+
+### The OCR model's json
+
+| key | required | meaning |
+|---|---|---|
+| `checkpoint` | yes | the TorchScript model, relative to the json's folder |
+| `characters` | yes | the model's characters, in the order of its outputs (without the CTC blank) |
+| `line_px_height` | yes | the crop height the model was trained on |
+| `line_vertical_scale` | yes | read, not used |
+| `net_name` | yes | the network's name; for a transformer that is not exported, its definition as JSON (`dim_model`, `dim_ff`, `heads`, `encoder_layers`, `decoder_layers`, `conv_subsampling`, ...) |
+| `exported` | no | transformer: `true` if `checkpoint` is a TorchScript export, otherwise a state dict built from `net_name` |
+| `embed_id` | no | the writing-style embedding to use: its index, or `mean` (the last one) |
+| `embed_num` | no | the number of embeddings; read, not used |
+| `max_line_width` | no | transformer: longer crops are read in overlapping parts of this width (pixels) |
+| `output_substitution_table` | no | a dictionary of substitutions applied to the text (see `SUBSTITUTE_OUTPUT`) |
+
+## `[DECODER]`
+
+| option | default | meaning |
+|---|---|---|
+| `TYPE` | required | `GREEDY` or `FAST-LOG-RAW` (CTC prefix beam search) |
+| `BEAM_SIZE` | required for `FAST-LOG-RAW` | beam width |
+| `LM_SCALE` | required for `FAST-LOG-RAW` | weight of the language model |
+| `LM` | none | `FAST-LOG-RAW`: the language model (brnolm, TorchScript) |
+| `INSERTION_BONUS` | `0.0` | `FAST-LOG-RAW`: bonus per character, against too short outputs |
+| `CONFIDENCE_THRESHOLD` | decode every line | decode only the lines whose least likely character is not above this probability; the others keep the OCR text |
+| `CARRY_H_OVER` | `no` | start each line's language model state from the line before (across pages too, #96) |
+| `CATEGORIES` | all | the lines to decode |
+| `USE_CPU` | `no` | |
+
+The decoder takes the characters from `[OCR] OCR_JSON` (so a configuration with numbered OCR sections cannot use it,
+#96) and needs CTC logits.
+
+## `[PARSE_FOLDER]`
+
+Read by `user_scripts/parse_folder.py` only. Every path can also be given on the command line, which takes precedence.
+
+| option | command line | meaning |
+|---|---|---|
+| `INPUT_IMAGE_PATH` | `-i` | the folder of page images; every file with an extension other than `.xml` and `.logits` is read |
+| `INPUT_XML_PATH` | `-x` | the folder of input PAGE XML, `<page>.xml`; without images, the pages to process are listed from here |
+| `INPUT_LOGIT_PATH` | `--input-logit-path` | the folder of input logits, `<page>.logits` (only with `INPUT_XML_PATH`) |
+| `OUTPUT_XML_PATH` | `--output-xml-path` | write PAGE XML |
+| `OUTPUT_ALTO_PATH` | `--output-alto-path` | write ALTO XML |
+| `OUTPUT_LOGIT_PATH` | `--output-logit-path` | write logits |
+| `OUTPUT_RENDER_PATH` | `--output-render-path` | write the page with its layout drawn on it |
+| `OUTPUT_RENDER_ORDER` | `--output-render-order` | number the regions and lines in the render; the command line always overrides the config (#96) |
+| `OUTPUT_RENDER_CATEGORY` | `--output-render-category` | write the category of every non-text region in the render; overridden as above |
+| `OUTPUT_LINE_PATH` | `--output-line-path` | write every line crop as a jpg, or into an LMDB if the path contains `lmdb` |
+| `LOGGING_LEVEL` | | `WARNING` by default |

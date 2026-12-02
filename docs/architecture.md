@@ -73,6 +73,8 @@ processes one page at a time: `page_layout = page_parser.process_page(image, pag
   `FILTER_CONFIDENT_LINES_THRESHOLD` if set, and computes the page confidence.
 - **Paths** in the configuration (models, the OCR json, the language model) are relative to the folder of
   `config.ini`, given to `PageParser` as `config_path`.
+- **Every option** of every section, with its default, and the keys of the OCR model's json are listed in
+  `pero_ocr/README.md`.
 
 A typical engine:
 

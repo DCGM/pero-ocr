@@ -94,6 +94,7 @@ for region in page_layout.regions:
 
 ## Documentation
 - [`docs/architecture.md`](docs/architecture.md): how pero-ocr works, from the main point to how to extend it.
+- [`pero_ocr/README.md`](pero_ocr/README.md): every option of an engine's `config.ini` and of an OCR model's json.
 - [`docs/`](docs/README.md): the other documents: testing, dependencies, the benchmark, the contributing rules.
 - [`test/README.md`](test/README.md): running the tests (`pytest`, CPU only, no models or data needed).
 - [`benchmark/README.md`](benchmark/README.md): running the benchmark, which records, scores and compares what engines produce on a set of pages.
