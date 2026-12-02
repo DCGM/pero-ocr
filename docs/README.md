@@ -1,7 +1,32 @@
 # pero-ocr docs
 
-General rules for working on the parts of pero-ocr: what must hold, why, and how to check it. `AGENTS.md` at the top
-is the short version that must not be broken; the documents here explain each part in full.
+General rules for working on the parts of pero-ocr: what must hold, why, and how to check it.
+
+## Where documentation goes
+
+Every fact is written in one place; everywhere else links to it.
+
+| where | answers | holds |
+|---|---|---|
+| `README.md` (top) | what pero-ocr is and how to start | installation, a quick start, models, citation, links to the rest |
+| `docs/<topic>.md` | what a part is, why it is built so, what must hold | concepts, design, rules and their reasons, how to check that a rule holds |
+| `<subpackage>/README.md` | how to use a part | commands, options, inputs, output layout, examples, common errors |
+| `AGENTS.md` | what an agent must do, and which document to read before which work | instructions for agents only; for general rules, pointers here |
+| docstrings and comments | how a module works | the details of one module; documents point to the module instead of repeating it |
+
+- **`docs/` or a README:** a sentence that would change when a flag or a file is renamed belongs in the README; one
+  that changes only when the design changes belongs in `docs/`. A README links to `docs/` for the rules instead of
+  restating them; a document in `docs/` says first for whom it is and links to the README with the how.
+- **`docs/` is organised by topic, not by folder.** A topic can span several folders (testing, dependencies, the GPU
+  tier).
+- **`AGENTS.md` holds only what is for agents.** Rules that are useful to people as well are written in `docs/` or a
+  README, and `AGENTS.md` points to them with the work they concern ("before changing anything under `benchmark/`, read
+  `docs/benchmark.md`"). At most a rule that an agent breaks without noticing that a pointer applies is repeated there
+  in one line. A folder whose agent instructions apply only to it can have its own `AGENTS.md`.
+- **Public repository:** no document names production models, machines or deployments, or gives production results,
+  internal paths or data (`AGENTS.md`, "Public repository").
+
+## Documents
 
 | document | for whom |
 |---|---|
