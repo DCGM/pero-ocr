@@ -28,10 +28,8 @@ pero-ocr and its GitHub issues are public. Never put concrete production details
 - **Measurements on private data are production results**, including those of the GPU tier and the benchmark (its records, consistency reports, comparisons of environments or models). A comment or message that explains a limit or a constant (`TOLERANCES`, `HEAVY_PAGE_LIMITS`, `FRAME_CHANGE`, ...) says what was measured in general terms ("a change of libraries changes the text by a fraction of the warn limit", "rare under a change of libraries, common between two networks"), never the measured values, their dates or the versions compared. The numbers go to the maintainers' private notes (`pero-ocr-private`).
 - **Check before every commit, not before the push.** Published history cannot be cleaned without a force push, and a fix on top of unpushed commits still publishes the commits below it. Before committing, read the diff and the message for concrete numbers, names and paths; before pushing, check every unpushed commit (`git log -p origin/<branch>..HEAD`), and rewrite the ones that leak before they leave the machine.
 
-## Benchmark: every page on its own
+## Benchmark
 
-`benchmark/infer/infer.py` processes every page as if the engine processed it alone, right after loading: a page's records
-never depend on the pages before it. Any state a change keeps from one page to the next (in pero-ocr or in the
-benchmark) is wiped out before each page in `start_page()`, never by reloading the models; check it by processing the
-same pages after other predecessors. The full rules for the benchmark: `docs/benchmark.md`.
-
+Before changing the benchmark (`benchmark/`) or anything in pero-ocr that can influence what it records (an engine, the
+page parser, the cropper, the decoders, loading models), read `docs/benchmark.md`; above all, a page's records must
+never depend on the pages before it. How to run it: `benchmark/README.md`.
