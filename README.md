@@ -93,7 +93,8 @@ for region in page_layout.regions:
 
 
 ## Documentation
-- [`docs/`](docs/README.md): how the parts of pero-ocr are built and why: testing, dependencies, the benchmark.
+- [`docs/architecture.md`](docs/architecture.md): how pero-ocr works, from the main point to how to extend it.
+- [`docs/`](docs/README.md): the other documents: testing, dependencies, the benchmark, the contributing rules.
 - [`test/README.md`](test/README.md): running the tests (`pytest`, CPU only, no models or data needed).
 - [`benchmark/README.md`](benchmark/README.md): running the benchmark, which records, scores and compares what engines produce on a set of pages.
 
