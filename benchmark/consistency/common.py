@@ -90,6 +90,19 @@ def write_tsv(path, rows, first=()):
             w.writerow({k: ('' if r.get(k) is None else r.get(k)) for k in keys})
 
 
+def extreme(rows, key, lowest=False):
+    """The largest (lowest: smallest) value of key over the rows that have one; None if none has."""
+    values = [r[key] for r in rows if r.get(key) not in (None, '')]
+    return (min if lowest else max)(values) if values else None
+
+
+def fmt_all(*values, digits=3):
+    """Values for one cell of summary.md: 'a / b / c'; '–' when none of them is known."""
+    if all(v in (None, '') for v in values):
+        return '–'
+    return ' / '.join(fmt(v, digits) for v in values)
+
+
 def fmt(v, digits=3):
     if v is None or v == '':
         return '–'

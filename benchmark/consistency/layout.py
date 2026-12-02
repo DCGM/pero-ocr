@@ -4,7 +4,7 @@ import os
 
 import numpy as np
 
-from common import PANEL_HEIGHT, caption, fmt, page_image, stack
+from common import PANEL_HEIGHT, caption, extreme, fmt_all, page_image, stack
 
 STAGES = ('LAYOUT_PARSER',)
 
@@ -347,8 +347,16 @@ def severity(row):
     return (min(num('lines_f1', 1.0), num('regions_f1', 1.0)),)
 
 
-def summary_diff(rows):
-    """The largest difference of the stage's units, for summary.md."""
-    return ', '.join(f"{x} F1 {fmt(min(r[x + '_f1'] for r in rows), 5)} (covered: base "
-                     f"{fmt(min(r[x + '_base_covered'] for r in rows), 5)}, new "
-                     f"{fmt(min(r[x + '_new_covered'] for r in rows), 5)})" for x in ('regions', 'lines'))
+SUMMARY_TITLE = 'Layout'
+
+
+def summary_rows(rows_of):
+    """summary.md's table of the stage: [(measure, {stage: cell})], the largest difference over each stage's units."""
+    out = []
+    for x in ('regions', 'lines'):
+        out.append((f'{x} F1 (lowest)', {s: fmt_all(extreme(rows, f'{x}_f1', True), digits=5)
+                                           for s, rows in rows_of.items()}))
+        out.append((f'{x} covered, base / new (lowest)',
+                    {s: fmt_all(extreme(rows, f'{x}_base_covered', True), extreme(rows, f'{x}_new_covered', True),
+                                digits=5) for s, rows in rows_of.items()}))
+    return out

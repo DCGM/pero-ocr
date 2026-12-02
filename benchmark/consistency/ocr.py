@@ -6,7 +6,7 @@ import pickle
 import numpy as np
 import Levenshtein
 
-from common import ALL, PANEL_HEIGHT, add, caption, fmt, page_image, ratio, read_json, stack
+from common import ALL, PANEL_HEIGHT, add, caption, extreme, fmt, fmt_all, page_image, ratio, read_json, stack
 from records import held_pages, kept_outputs, read_page
 from references import clean, modernize
 
@@ -676,16 +676,31 @@ def severity(row):
     return tuple(-num(k, 0.0) for k in ('text_change_ratio', 'lost_added_lines_ratio', 'frames_changed_ratio'))
 
 
-def summary_diff(rows):
-    """The largest difference of the stage's units, for summary.md."""
-    diff = f"text change {fmt(max(r['text_change_ratio'] for r in rows))}, lost+added lines " \
-           f"{fmt(max(r['lost_added_lines_ratio'] for r in rows))}"
-    frames = [r['frames_changed_ratio'] for r in rows if r.get('frames_changed_ratio') is not None]
-    if frames:
-        diff += f', logit frames changed {fmt(max(frames))}'
-    ann_rows = [r for r in rows if r.get('cer_change') is not None]
-    if ann_rows:
-        worst = max(ann_rows, key=lambda r: abs(r['cer_change']))
-        diff += f"; annotated lines: text change {fmt(max(r['ann_text_change_ratio'] for r in ann_rows))}, " \
-                f"CER change {'+' if worst['cer_change'] > 0 else ''}{fmt(worst['cer_change'])} (largest)"
-    return diff
+SUMMARY_TITLE = 'OCR and decoder'
+
+
+def summary_rows(rows_of):
+    """summary.md's table of the stages: [(measure, {stage: cell})], the largest difference over each stage's units
+    (the CER change: its highest and lowest, so that an improvement does not hide a unit that got worse)."""
+    def cells(*keys, lowest=False):
+        return {s: fmt_all(*(extreme(rows, k, lowest) for k in keys)) for s, rows in rows_of.items()}
+
+    def signed(v):
+        return v if v in (None, '') else ('+' if v > 0 else '') + fmt(v)
+
+    levels = [level for level in CONF_LEVELS if level]
+    return [
+        ('text change (edits / base chars)', cells('text_change_ratio')),
+        ('… chars with confidence ' + ' / '.join(f'≥ {level}' for level in levels),
+         cells(*(conf_key(level) for level in levels))),
+        ('lines lost + added (of base lines)', cells('lost_added_lines_ratio')),
+        (f'confidence changed by > {CONF_CHANGE} / > {CONF_CHANGE_LARGE} (of lines)',
+         cells('conf_changed_ratio', 'conf_changed_large_ratio')),
+        (f'logit frames changed, TV > {FRAME_CHANGE} / > {FRAME_CHANGE_LARGE} (of frames)',
+         cells('frames_changed_ratio', 'frames_changed_large_ratio')),
+        ('ALTO words F1 (lowest)', cells('alto_words_f1', lowest=True)),
+        ('annotated lines: text change (of ref chars)', cells('ann_text_change_ratio')),
+        ('annotated lines: CER change, highest / lowest',
+         {s: fmt_all(signed(extreme(rows, 'cer_change')), signed(extreme(rows, 'cer_change', True)))
+          for s, rows in rows_of.items()}),
+    ]

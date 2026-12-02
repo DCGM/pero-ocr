@@ -420,6 +420,18 @@ def env_diff(a, b):
     return out
 
 
+def commits(records):
+    """The commits the records were computed with (run.json; a free run's too), with ' + uncommitted changes' when a
+    run had any: what summary.md names, never a free run's folder name (it can name a machine)."""
+    try:
+        runs = read_json(os.path.join(records, 'run.json'))
+    except (OSError, ValueError):
+        return '–'
+    found = sorted({r['commit'][:12] for r in runs if r.get('commit')})
+    dirty = any(r.get('dirty') for r in runs)
+    return ', '.join(f'`{c}`' for c in found) + (' + uncommitted changes' if dirty else '') if found else '–'
+
+
 def registries(records):
     try:
         runs = read_json(os.path.join(records, 'run.json'))
@@ -469,6 +481,7 @@ def compare_benchmark(name, base_rec, new_rec, base_label, new_label, dataset, e
                 logits_compatibility=compat,
                 benchmark_pages_differ=pages_a != pages_b, units_base_only=sorted(ub.keys() - un.keys()),
                 units_new_only=sorted(un.keys() - ub.keys()), registries_new=registries(new_rec),
+                commits_base=commits(base_rec), commits_new=commits(new_rec),
                 tolerances=TOLERANCES, expected=expected)
     with open(os.path.join(out, 'run.json'), 'w') as f:
         json.dump(info, f, indent=1)
@@ -486,7 +499,8 @@ RESOURCE_COLS = ('seconds_diff', 'seconds_ratio', 'gpu_peak_mb_diff', 'gpu_peak_
 
 
 def overall(unit_rows):
-    return max((r['verdict'] for r in unit_rows), key=RANK.get, default=PASS)
+    """The worst verdict of the units; FAIL when no unit was compared (records without a unit in common)."""
+    return max((r['verdict'] for r in unit_rows), key=RANK.get, default=FAIL)
 
 
 def write_unit(folder, row, list_rows, page_rows):
@@ -643,6 +657,8 @@ def write_report(path, info, unit_rows):
          f"Records: base `{info['base']}/{info['benchmark']}`, new `{info['new']}/{info['benchmark']}` (commits, or free "
          f"runs by their folder name). Every unit has a folder here at its path in the records, `<STAGE>/<unit>/`: "
          f"its report, its measures per page list and page, and the differences themselves.", '']
+    if not unit_rows:
+        L += ['**No unit in both records: nothing was compared.**', '']
     if info['logits_compatibility']:
         L += ['## ⚠ LOGITS COMPATIBILITY WARNING', ''] + [f'- **{w}**' for w in info['logits_compatibility']] + ['']
     if info['environment_differences']:
@@ -690,7 +706,7 @@ def counts(rows):
 def write_summary(path, info, unit_rows):
     """The text for the pull request: no unit names, pages or paths, only verdicts and the largest differences."""
     L = [f"**GPU tier consistency, benchmark `{info['benchmark']}`: {overall(unit_rows)}**", '',
-         f"- commits: new `{info['new'][:12]}` against base `{info['base'][:12]}`",
+         f"- commits: new {info['commits_new']} against base {info['commits_base']}",
          f"- registries (new): {', '.join(f'`{r}`' for r in info['registries_new']) or '–'}",
          f"- environment: {'same' if not info['environment_differences'] else 'differs (' + str(len(info['environment_differences'])) + ' items)'}"]
     if info['logits_compatibility']:
@@ -698,13 +714,21 @@ def write_summary(path, info, unit_rows):
         L += ['', '**⚠ Logits compatibility:**', ''] + [f'- {w}' for w in info['logits_compatibility']]
     if info['units_base_only'] or info['units_new_only']:
         L.append(f"- units not compared: {len(info['units_base_only'])} only in base, {len(info['units_new_only'])} only in new")
-    L += ['', '| stage | units | verdicts | largest difference |', '|---|---|---|---|']
-    for stage in STAGES:
-        rows = [r for r in unit_rows if r['stage'] == stage]
-        if not rows:
-            continue
-        diff = MODULES[stage].summary_diff(rows)
-        L.append(f"| {stage} | {len(rows)} | {', '.join(f'{v} {n}' for v, n in counts(rows))} | {diff} |")
+    if not unit_rows:
+        L += ['', '**No unit in both records: nothing was compared.**']
+    rows_of = {stage: [r for r in unit_rows if r['stage'] == stage] for stage in STAGES}
+    rows_of = {stage: rows for stage, rows in rows_of.items() if rows}
+    L += ['', '| stage | units | verdicts |', '|---|---|---|']
+    for stage, rows in rows_of.items():
+        L.append(f"| {stage} | {len(rows)} | {', '.join(f'{v} {n}' for v, n in counts(rows))} |")
+    # a table per module (OCR and decoder share theirs): its measures as rows, its stages as columns
+    L += ['', 'The largest difference over the units of each stage (each value can be another unit\'s):']
+    for mod in dict.fromkeys(MODULES[stage] for stage in rows_of):
+        stages = [s for s in mod.STAGES if s in rows_of]
+        L += ['', f'**{mod.SUMMARY_TITLE}**', '', '| measure | ' + ' | '.join(stages) + ' |',
+              '|---|' + '---|' * len(stages)]
+        for measure, cells in mod.summary_rows({s: rows_of[s] for s in stages}):
+            L.append(f'| {measure} | ' + ' | '.join(cells[s] for s in stages) + ' |')
     changed = sum(1 for r in unit_rows if r['engine_changed'])
     if changed:
         L += ['', f'{changed} units have a changed engine (model files or config).']

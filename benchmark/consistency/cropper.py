@@ -3,7 +3,7 @@ import os
 
 import numpy as np
 
-from common import caption, fmt, ratio, stack, to_bgr
+from common import caption, extreme, fmt_all, ratio, stack, to_bgr
 
 STAGES = ('LINE_CROPPER',)
 CROPS = 'crops.png.lmdb'
@@ -222,8 +222,15 @@ def severity(row):
     return tuple(-num(k, 0.0) for k in ('lost_added_crops_ratio', 'crops_changed_large_ratio', 'crops_changed_ratio'))
 
 
-def summary_diff(rows):
-    """The largest difference of the stage's units, for summary.md."""
-    return f"lost+added crops {fmt(max(r['lost_added_crops_ratio'] for r in rows))} (of base lines); " \
-           f"crops changed {fmt(max(r['crops_changed_ratio'] for r in rows))}, changed a lot " \
-           f"{fmt(max(r['crops_changed_large_ratio'] for r in rows))} (of pairs)"
+SUMMARY_TITLE = 'Line cropper'
+
+
+def summary_rows(rows_of):
+    """summary.md's table of the stage: [(measure, {stage: cell})], the largest difference over each stage's units."""
+    return [
+        ('crops lost + added (of base lines)',
+         {s: fmt_all(extreme(rows, 'lost_added_crops_ratio')) for s, rows in rows_of.items()}),
+        (f'crops changed, > {CROP_CHANGE_LEVELS} / > {CROP_CHANGE_LARGE_LEVELS} grey levels (of pairs)',
+         {s: fmt_all(extreme(rows, 'crops_changed_ratio'), extreme(rows, 'crops_changed_large_ratio'))
+          for s, rows in rows_of.items()}),
+    ]
