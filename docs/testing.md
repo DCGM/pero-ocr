@@ -154,7 +154,7 @@ A `data/` folder is written only by its `regenerate.py`, never by hand; pytest o
 ### When a check fails
 
 1. Read the failure: it lists every output that changed (for IO, the diff against the committed file).
-2. **Not intended**: fix the code, or bound the library version that caused it (`AGENTS.md`, "Dependencies"): deployed
+2. **Not intended**: fix the code, or bound the library version that caused it (`docs/dependencies.md`): deployed
    models and the consumers of the output depend on the old behaviour.
 3. **Intended**:
    - a model no longer loads: this breaks every deployed model of that kind. Announce it, have the production models
