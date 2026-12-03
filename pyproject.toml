@@ -20,6 +20,10 @@ maintainers = [
 
 classifiers=[
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "License :: OSI Approved :: BSD License",
     "Operating System :: OS Independent",
 ]
@@ -27,17 +31,17 @@ classifiers=[
 # Ranges for using pero-ocr as a dependency of other projects; to run pero-ocr on its own, install
 # requirements/lock.txt. The rules for the bounds: docs/CONTRIBUTING.md; what was tested: docs/dependencies.md.
 dependencies = [
-    "numpy>=1.21",
+    "numpy>=1.23",
     "opencv-python>=4.11",  # 4.5.5 changes the line crops slightly (#94)
     "lxml>=4.7",
     "lmdb>=1.3",
     "levenshtein>=0.17",
     "scipy>=1.10",  # scipy < 1.8 cannot read logits files written with a newer scipy (#94); 1.10 is the oldest tested
-    "numba>=0.55",
+    "numba>=0.56.2",
     "torch>=2.4,<2.14",  # 2.14 (cuDNN 9.24) makes the LAYOUT_CNN layout slightly worse (fewer lines found, more on some GPUs than others); 2.4 to 2.13 change it only at noise level (#99); beyond it: #107
     "torchvision>=0.19",
     "brnolm>=0.2",
-    "scikit-learn>=1.0",
+    "scikit-learn>=1.0.2",
     "scikit-image>=0.19",
     "shapely>=1.8",
     "safe-gpu>=1.5.1",

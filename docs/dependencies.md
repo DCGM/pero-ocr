@@ -33,7 +33,8 @@ matters to deployed models that were trained and tuned on the old behaviour.
 | install | tested |
 |---|---|
 | the lock on Python 3.12 | the whole CPU suite with the frozen checks; the full benchmark against the legacy lock: issue #97 |
-| the `pyproject.toml` ranges: the lowest bounds and the newest releases on Python 3.10 | to be measured (issue #97) |
+| the `pyproject.toml` ranges: the lowest bounds on Python 3.10 (torch 2.4.0, numpy 1.23.0, scipy 1.10.0, shapely 1.8.0, opencv 4.11) | the CPU suite passes apart from the frozen checks of the layout and the cropper (older shapely and opencv), as the rules allow |
+| the `pyproject.toml` ranges: the newest releases on Python 3.10, 3.11 and 3.13 | the whole CPU suite passes, frozen checks included |
 | the legacy lock (release 0.8.0) on Python 3.8 to 3.10 | in production |
 
 How the legacy lock was established is in issue #94 ("Stable dependency basis"); the move to Python 3.12 in issue #97,
