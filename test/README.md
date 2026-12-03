@@ -4,7 +4,7 @@ How to run the tests and what each folder holds. Why the suite is built this way
 `docs/testing.md`; the rules every change follows (consistency checks, frozen data, known bugs) in
 `docs/CONTRIBUTING.md`.
 
-    pip install -r requirements/lock.txt && pip install --no-deps -e .   # the basis environment (Python 3.8-3.10)
+    pip install -r requirements/lock.txt && pip install --no-deps -e .   # the basis environment (Python 3.12)
     pytest                       # everything (CPU, no models or external data, ~60 s)
     pytest -m "not slow"         # without the parse_folder.py end-to-end runs (~15 s)
     pytest -m slow               # only those

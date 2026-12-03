@@ -11,12 +11,12 @@ If you use pero-ocr, please cite:
 * J Kohút, M Hradiš: TS-Net: OCR Trained to Switch Between Text Transcription Styles. ICDAR, 2021.
 
 ## Installation
-pero-ocr runs on Python 3.8 to 3.10 with the versions pinned in `requirements/lock.txt`, the tested and recommended way to run it on its own:
+pero-ocr runs on Python 3.12 with the versions pinned in `requirements/lock.txt`, the tested and recommended way to run it on its own (a GPU needs NVIDIA driver 525 or newer and compute capability 7.5 or newer, Turing and later):
 ```
 pip install -r requirements/lock.txt
 pip install --no-deps .
 ```
-To use pero-ocr as a dependency of another project, install it with `pip install .`, which takes the version ranges in `pyproject.toml`. Which install to choose and what has been tested: [`docs/dependencies.md`](docs/dependencies.md).
+To use pero-ocr as a dependency of another project (Python 3.10 or newer), install it with `pip install .`, which takes the version ranges in `pyproject.toml`. Which install to choose and what has been tested: [`docs/dependencies.md`](docs/dependencies.md).
 
 ## Available models
 General layout analysis (printed and handwritten) with european printed OCR specialized to czech newspapers can be [downloaded here](https://nextcloud.fit.vutbr.cz/s/NtAbHTNkZFpapdJ). The OCR engine is suitable for most european printed documents. It is specialized for low-quality czech newspapers digitized from microfilms, but it provides very good results for almost all types of printed documents in most languages. If you are interested in processing printed fraktur fonts, handwritten documents or medieval manuscripts, feel free to contact the authors. The newest OCR engines are available at [pero-ocr.fit.vutbr.cz](https://pero-ocr.fit.vutbr.cz). OCR engines are available also through API running at [pero-ocr.fit.vutbr.cz/api](https://pero-ocr.fit.vutbr.cz/api), [github repository](https://github.com/DCGM/pero-ocr-api).

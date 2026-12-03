@@ -50,7 +50,7 @@ Text, integers and crops (uint8) must match exactly; floats (logits, baselines, 
     python test/engines/consistency/data/regenerate.py lm                       # a new engine or stand-in, or a deliberate break of the model format
     python test/engines/consistency/data/regenerate.py                          # everything
 
-The script records the commit and library versions in each directory's `generated_with.json`. It works from any directory and always uses the `pero_ocr` of the checkout it lives in. It runs only in the basis environment (`requirements/lock.txt`) and refuses otherwise unless given `--any-environment`. All data was regenerated in the basis environment when it was introduced; before that it came from a development environment with shapely 2.1, which changes the `layout_cnn` and `layout_postprocessing` output.
+The script records the commit and library versions in each directory's `generated_with.json`. It works from any directory and always uses the `pero_ocr` of the checkout it lives in. It runs only in the basis environment (`requirements/lock.txt`) and refuses otherwise unless given `--any-environment`. The frozen models and inputs were made in the basis of their time, the legacy lock (Python 3.10, torch 2.4.1), and are kept when the basis moves, so that the checks also show that models exported with an older torch still load. When the basis moved to Python 3.12 with the newest releases (#97), only the outputs that changed were regenerated (`--outputs-only`): `layout_cnn` and `layout_postprocessing` (shapely 2.1+ simplifies polygons differently) and `cropper` (opencv 5 moves crop pixels by a few grey levels); both changes were measured at noise level on the full benchmark (#99).
 
 ## Adding a check
 

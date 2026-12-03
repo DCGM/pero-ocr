@@ -137,11 +137,13 @@ When a check fails:
 pero-ocr is installed in two ways: from the lock (`requirements/lock.txt`), the basis environment, or from the ranges
 in `pyproject.toml`, when another project depends on it (`docs/dependencies.md`).
 
-- **A bound in `pyproject.toml` only for a measured problem**: a release that changes results (a failing consistency
-  check, or a difference in the benchmark beyond its tolerances) or does not install. The bound carries a comment
-  saying what goes wrong and in which issue; that comment is the only place that says it. A bound is dropped when
-  evaluation shows it is no longer needed; everything else stays open.
-- **Lower bounds** are the oldest releases known to give the lock's results.
+- **An upper bound in `pyproject.toml` only for a release that breaks something**: a crash, a failing engine test,
+  worse quality on the benchmark, or no install. A release that only changes the frozen numbers (a crop pixel, a
+  polygon vertex) at the same quality gets no bound: frozen results are guaranteed only in the lock. The bound carries
+  a comment saying what goes wrong and in which issue; that comment is the only place that says it. A bound is
+  dropped when evaluation shows it is no longer needed; everything else stays open.
+- **Lower bounds** are the oldest releases that install on the oldest Python `pyproject.toml` allows and pass the CPU
+  suite apart from the frozen checks.
 - **Every lock pin stays inside the ranges.**
 - **The lock moves only through an evaluation**, never as a routine upgrade:
   1. install the candidate versions and run the CPU suite; its consistency checks show whether any engine output or

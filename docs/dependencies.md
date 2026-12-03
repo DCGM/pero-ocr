@@ -12,31 +12,36 @@ matters to deployed models that were trained and tuned on the old behaviour.
 
 ## Two ways to install, for two uses
 
-- **pero-ocr on its own: the lock.** `requirements/lock.txt` pins one set of versions for Python 3.8, 3.9 and 3.10. It
-  is the recommended way to run pero-ocr and the **basis environment**: the tests are meant to pass in it, frozen data
+- **pero-ocr on its own: the lock.** `requirements/lock.txt` pins one set of versions for Python 3.12: the newest
+  release of every dependency, except torch, which stays at 2.13 (issue #107), built for CUDA 12.9 (cuDNN 9.20; it
+  needs NVIDIA driver 525 or newer and a GPU of compute capability 7.5 or newer, Turing and later). Machines with older
+  GPUs or drivers run the legacy release 0.8.0 (Python 3.8 to 3.10, torch 2.4.1 for CUDA 11.8). The lock is the
+  recommended way to run pero-ocr and the **basis environment**: the tests are meant to pass in it, frozen data
   and golden files are generated only in it (`docs/CONTRIBUTING.md`; the regeneration scripts refuse otherwise), and the
   Docker image installs it.
 
       pip install -r requirements/lock.txt && pip install --no-deps -e .
 
-- **pero-ocr as a dependency of another project: `pyproject.toml`.** Its ranges are the lock loosened, so that a
-  project using pero-ocr can resolve it together with its own dependencies and get current releases. Installs from the
-  ranges are expected to give the lock's results; the CPU suite with its consistency checks tells whether a particular
-  install does.
+- **pero-ocr as a dependency of another project: `pyproject.toml`.** Python 3.10 or newer. Its ranges are the lock
+  loosened, so that a project using pero-ocr can resolve it together with its own dependencies and get current
+  releases, also on Python 3.10. Installs from the ranges work and pass the CPU suite, but only the lock is guaranteed
+  to give exactly its results: other releases of opencv, shapely or torch can change crops, polygons or layouts
+  slightly (the frozen consistency checks show it, below).
 
 ## What has been tested
 
 | install | tested |
 |---|---|
-| the lock on Python 3.10 | in production |
-| the lock's variants on Python 3.8 and 3.9 | in production |
-| the `pyproject.toml` ranges: the lowest bounds on Python 3.8, the newest releases on Python 3.10, and Python 3.11 to 3.13 | the CPU suite passes; not tested in production |
+| the lock on Python 3.12 | the whole CPU suite with the frozen checks; the full benchmark against the legacy lock: issue #97 |
+| the `pyproject.toml` ranges: the lowest bounds and the newest releases on Python 3.10 | to be measured (issue #97) |
+| the legacy lock (release 0.8.0) on Python 3.8 to 3.10 | in production |
 
-How this was established is in issue #94 ("Stable dependency basis").
+How the legacy lock was established is in issue #94 ("Stable dependency basis"); the move to Python 3.12 in issue #97,
+with the measurements of the newest releases in issue #99.
 
-**Python 3.14 is not tested.** `shapely<2.1` has no wheels for it, so an install builds shapely from source and needs
-the GEOS headers; and torch does not support TorchScript, which pero-ocr loads every network with, on Python 3.14.
-With a newer shapely forced, the CPU suite passes apart from the frozen checks that shapely 2.1 changes (issue #97).
+**Python 3.14 is not tested.** torch does not support TorchScript, which pero-ocr loads every network with, on Python
+3.14 (it warns that it may break); with the legacy code, the CPU suite passed there apart from the frozen checks
+(issue #97).
 
 ## Bounds and the lock
 
@@ -60,5 +65,5 @@ Some library changes break compatibility between environments rather than result
   through deprecated aliases. Before workers move to such versions, every reader of their logits (another worker, a
   service) has to move first, and stored logits have to be converted before the aliases are removed. The benchmark's
   consistency report warns when two environments differ so.
-- **Models exported with a newer torch** do not load in an older one. The frozen test models are therefore exported in
-  the basis environment, with the oldest torch every worker loads.
+- **Models exported with a newer torch** do not load in an older one. The frozen test models were therefore exported
+  with torch 2.4.1, the oldest torch `pyproject.toml` allows, and are kept when the lock moves.
