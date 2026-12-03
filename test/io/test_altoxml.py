@@ -1,5 +1,7 @@
 """ALTO export of hand-built pages (test/io/reference_layout.py): versions, words and their boxes, hyphenation,
 confidences, coordinates and known bugs."""
+from datetime import datetime, timedelta, timezone
+
 import lxml.etree as ET
 import numpy as np
 import pytest
@@ -25,6 +27,15 @@ def strings(xml: str):
 def test_namespace(layout, version, namespace):
     root = ET.fromstring(layout.to_altoxml_string(version=version).encode())
     assert ET.QName(root).namespace == namespace
+
+
+def test_processing_date_time_is_utc_without_an_offset(layout):
+    """Without processing_datetime, the time of the export in UTC, in ISO format without an offset (as utcnow() gave
+    it, which Python 3.12 deprecates)."""
+    text = ET.fromstring(layout.to_altoxml_string().encode()).find('.//{*}processingDateTime').text
+    stamp = datetime.fromisoformat(text)
+    assert stamp.tzinfo is None
+    assert abs(stamp - datetime.now(timezone.utc).replace(tzinfo=None)) < timedelta(minutes=1)
 
 
 def test_words_match_transcriptions(layout):

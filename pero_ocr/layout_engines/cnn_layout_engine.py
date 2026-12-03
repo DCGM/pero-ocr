@@ -140,7 +140,7 @@ class LayoutEngine(object):
         out_map[:, :, 4][out_map[:, :, 4] < 0] = 0
 
         # expand line heights verticaly
-        heights_map = ndimage.morphology.grey_dilation(
+        heights_map = ndimage.grey_dilation(
             out_map[:, :, :2], size=(5, 1, 1))
 
         baselines_map = out_map[:, :, 2]
@@ -150,9 +150,9 @@ class LayoutEngine(object):
         baselines_map = (baselines_map - self.line_end_weight * out_map[:, :, 3]) > self.line_detection_threshold
 
         # connect vertically disconnected lines - any effect? Parameter is vertical connection distance in pixels.
-        baselines_map_dilated = ndimage.morphology.binary_dilation(
+        baselines_map_dilated = ndimage.binary_dilation(
             baselines_map, structure=np.asarray([[1, 1, 1] for i in range(self.vertical_line_connection_range)]))
-        baselines_img, num_detections = ndimage.measurements.label(baselines_map_dilated, structure=np.ones([3, 3]))
+        baselines_img, num_detections = ndimage.label(baselines_map_dilated, structure=np.ones([3, 3]))
         baselines_img *= baselines_map
         inds = np.where(baselines_img > 0)
         labels = baselines_img[inds[0], inds[1]]
@@ -412,9 +412,9 @@ def nonmaxima_suppression(input, element_size=(7, 1)):
     if len(input.shape) == 3:
         dilated = np.zeros_like(input)
         for i in range(input.shape[0]):
-            dilated[i, :, :] = ndimage.morphology.grey_dilation(
+            dilated[i, :, :] = ndimage.grey_dilation(
                 input[i, :, :], size=element_size)
     else:
-        dilated = ndimage.morphology.grey_dilation(input, size=element_size)
+        dilated = ndimage.grey_dilation(input, size=element_size)
 
     return input * (input == dilated)

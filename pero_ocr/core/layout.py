@@ -1246,7 +1246,7 @@ def create_ocr_processing_element(id: str = "IdOcr",
     if processing_datetime is not None:
         processing_date_time.text = processing_datetime
     else:
-        processing_date_time.text = datetime.utcnow().isoformat()
+        processing_date_time.text = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()  # as utcnow(): no offset
     processing_software = ET.SubElement(ocr_processing_step, "processingSoftware")
     processing_creator = ET.SubElement(processing_software, "softwareCreator")
     processing_creator.text = software_creator_str

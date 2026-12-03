@@ -14,7 +14,7 @@ import re
 from pero_ocr.document_ocr import pdf_production
 
 img_extensions = ['jpg', 'jpeg', 'png']
-img_regex = re.compile(f'.*\.({"|".join(img_extensions)})', re.IGNORECASE)
+img_regex = re.compile(rf'.*\.({"|".join(img_extensions)})', re.IGNORECASE)
 
 
 def drop_suffix(fn):

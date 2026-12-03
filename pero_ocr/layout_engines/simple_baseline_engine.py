@@ -4,7 +4,7 @@ import shapely
 import sys
 from scipy import ndimage
 from scipy import signal
-from scipy.ndimage.morphology import binary_erosion
+from scipy.ndimage import binary_erosion
 from skimage.draw import polygon2mask
 
 from pero_ocr.layout_engines import layout_helpers as helpers
@@ -49,7 +49,7 @@ class EngineLineDetectorSimple(object):
 
         img_crop = img_crop * img_mask
 
-        img_crop_labeled, num_features = ndimage.measurements.label(img_crop)
+        img_crop_labeled, num_features = ndimage.label(img_crop)
         proj = np.sum(img_crop, axis=1)
         corr = np.correlate(proj, proj, mode='full')[proj.shape[0]:]
         corr_peaks = signal.find_peaks(corr, prominence=0, distance=1)[0]

@@ -40,6 +40,7 @@ def detect_lines_in_region(region, detection_maps, downsample, line_detection_th
         centralized = contour - contour.mean(axis=0)
         cov_mat += centralized.T.dot(centralized)
     eig_val, eig_vec = np.linalg.eig(cov_mat)
+    eig_val, eig_vec = eig_val.real, eig_vec.real  # real for the symmetric matrix; numpy >= 2.5 returns complex dtypes
     direction = eig_vec[np.argmax(eig_val)]
     if direction[0] < 0:
         direction *= -1
