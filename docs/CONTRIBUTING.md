@@ -201,9 +201,15 @@ are and how a benchmark is run; this section says when.
   The tested commit is then `develop`'s tip, and its records are the base for the next pull request without another
   run. GitHub marks the pull request as merged by itself. A contributor's branch can be rebased by a maintainer when
   the pull request allows edits from maintainers.
-- **Otherwise a merge commit** ("Create a merge commit"), for a pull request that cannot be fast-forwarded: an old
-  branch whose author cannot update it, a rebase that would rewrite work others build on. `develop`'s new tip then
-  has no records of its own; the next GPU tier records them first.
+- **Otherwise a merge commit**, for a pull request that cannot be fast-forwarded: an old branch whose author cannot
+  update it, a rebase that would rewrite work others build on. It is made locally and pushed (GitHub's merge button
+  is blocked by the protection, below), and GitHub marks the pull request as merged by itself:
+
+      git switch develop && git pull --ff-only
+      git merge --no-ff origin/<branch>
+      git push origin develop
+
+  `develop`'s new tip then has no records of its own; the next GPU tier records them first.
 - `main` is different: it is only ever fast-forwarded (below, "Releases").
 
 ### Branch protection
@@ -213,9 +219,12 @@ lists:
 
 - **`main`**: no deletion, no force push, changes only through a pull request and no update at all except by the
   admins, who make the release fast-forward (a push of the release pull request's head, below).
-- **`develop`**: no deletion, no force push, changes only through a pull request and only by the admins: they merge
-  it with "Create a merge commit" (the other buttons are off) or make the fast-forward above, a push of the head of
-  the reviewed pull request. Everybody else opens pull requests and reviews.
+- **`develop`**: no deletion, no force push, changes only through a pull request and only by the admins: they push
+  the fast-forward or the merge commit above for a reviewed pull request. Everybody else opens pull requests and
+  reviews.
+
+Because only the admins may update them, GitHub's merge button is blocked on both branches, also for the admins
+("Cannot update this protected ref"): every merge is a push.
 
 ### Keeping `pero-ocr-private` in step
 
