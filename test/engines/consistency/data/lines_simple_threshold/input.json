@@ -1,0 +1,22 @@
+{
+ "configs": {
+  "default": {
+   "ADAPTIVE_THRESHOLD": 91,
+   "BLOCK_SIZE": 21,
+   "MINIMUM_LENGTH": 6,
+   "IGNORED_BORDER_PIXELS": 10
+  },
+  "no_border": {
+   "ADAPTIVE_THRESHOLD": 60,
+   "BLOCK_SIZE": 31,
+   "MINIMUM_LENGTH": 6,
+   "IGNORED_BORDER_PIXELS": 0
+  }
+ },
+ "pages": [
+  "two_columns",
+  "bands",
+  "slanted_region",
+  "ink_at_the_region_edge"
+ ]
+}

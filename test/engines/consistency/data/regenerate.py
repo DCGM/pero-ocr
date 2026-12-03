@@ -5,8 +5,8 @@
     python test/engines/consistency/data/regenerate.py lm                   # only the named engines
     python test/engines/consistency/data/regenerate.py --outputs-only ctc   # keep model and input, recompute output
 
-Names: ctc, transformer, layout_cnn, lm, region_sorter_transformer (tiny models); smart_sorter, line_postprocessing,
-layout_postprocessing and cropper (no model).
+Names: ctc, transformer, layout_cnn, lm, region_sorter_transformer, line_filter (tiny models); smart_sorter,
+line_postprocessing, layout_postprocessing, cropper, region_simple_threshold and lines_simple_threshold (no model).
 
 For every name, data/<name>/ holds the frozen model, the frozen input (input.npz, input.json), the output the engine
 gave for it (output.npz) and generated_with.json. The checks in test/engines/consistency run the current code with the
@@ -46,7 +46,8 @@ import torch  # noqa: E402
 from test import tiny_models  # noqa: E402
 from test.basis import require_basis  # noqa: E402
 from test.engines.consistency import frozen_engines  # noqa: E402
-from test.synthetic import layout_page, line_image, mark_reading_order, text_line  # noqa: E402
+from test.layouts import textline  # noqa: E402
+from test.synthetic import INK, layout_page, line_image, mark_reading_order, paper_page, text_line  # noqa: E402
 
 
 def write_generated_with(directory):
@@ -361,10 +362,118 @@ def cropper_input():
     return {'page': synthetic_text_page()}, {'cases': cases}
 
 
+def printed_paper_page(size=(600, 800), seed=20261203):
+    """Dark printed words (cv2.putText, antialiased) on light paper with specks of dirt, in two columns, as the
+    model-free region engine meets them on a scan: it denoises and thresholds the page itself."""
+    rng = np.random.default_rng(seed)
+    img = np.full(size, 235, dtype=np.uint8)
+    specks = rng.integers(0, [size[0], size[1]], (1500, 2))
+    img[specks[:, 0], specks[:, 1]] = rng.integers(120, 200, len(specks))
+    words = ['pero', 'ocr', 'region', 'text', 'Abg', 'qyp', '1987', 'line']
+    for left, right in [(50, 360), (440, 760)]:
+        for y in range(80, 520, 34):
+            x = left
+            while x < right - 60:
+                word = words[int(rng.integers(len(words)))]
+                cv2.putText(img, word, (x, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, INK, 2, cv2.LINE_AA)
+                x += 22 * len(word) + int(rng.integers(8, 30))
+    return np.stack([img] * 3, axis=2)
+
+
+def region_simple_threshold_input():
+    """Pages for REGION_SIMPLE_THRESHOLD (dark on light, as test.synthetic.paper_page): two columns of text lines, a
+    heading over two columns with text close to the page edge (the engine pads the page before thresholding), printed
+    words on noisy paper, and a blank page."""
+    pages = {
+        'two_columns': paper_page(blocks=[(60, 60, 300, 5), (440, 80, 300, 8)]),
+        'heading_and_columns': paper_page(blocks=[(60, 30, 680, 1), (10, 120, 330, 12), (450, 120, 340, 6)]),
+        'printed': printed_paper_page(),
+        'blank': paper_page(),
+    }
+    return {f'page/{name}': img for name, img in pages.items()}, {'pages': list(pages)}
+
+
+def _box(l, t, r, b):
+    return np.array([[l, t], [r, t], [r, b], [l, b]], dtype=np.float64)
+
+
+def lines_simple_threshold_input():
+    """Pages with empty regions for LINES_SIMPLE_THRESHOLD: two columns of text lines, bands of different heights and
+    gaps, a region that is not a rectangle (its baselines are clipped to it) and ink close to a region's left edge.
+    Every line has a single bottom edge (test.synthetic.paper_page), so the output does not depend on ties (#101).
+    Lines ending within 10 px of a region top are a known bug (test/engines/test_lines_simple_threshold.py)."""
+    pages = {
+        'two_columns': (paper_page(blocks=[(60, 60, 300, 5), (440, 80, 300, 8)]),
+                        [_box(40, 40, 380, 260), _box(420, 60, 760, 380)]),
+        'bands': (paper_page(bands=[(60, 100, 700, 130), (60, 160, 500, 176), (60, 210, 700, 250),
+                                    (60, 300, 640, 320)]),
+                  [_box(40, 70, 740, 360)]),
+        'slanted_region': (paper_page(blocks=[(100, 100, 500, 6)]),
+                           [np.array([[60, 70], [640, 40], [660, 330], [80, 350]], dtype=np.float64)]),
+        'ink_at_the_region_edge': (paper_page(bands=[(40, 100, 46, 120), (40, 150, 400, 170)]),
+                                   [_box(40, 70, 420, 220)]),
+    }
+    inputs = {}
+    for name, (img, regions) in pages.items():
+        inputs[f'page/{name}'] = img
+        for i, polygon in enumerate(regions):
+            inputs[f'polygon/{name}/{i}'] = polygon
+    configs = {'default': dict(ADAPTIVE_THRESHOLD=91, BLOCK_SIZE=21, MINIMUM_LENGTH=6, IGNORED_BORDER_PIXELS=10),
+               'no_border': dict(ADAPTIVE_THRESHOLD=60, BLOCK_SIZE=31, MINIMUM_LENGTH=6, IGNORED_BORDER_PIXELS=0)}
+    return inputs, {'configs': configs, 'pages': list(pages)}
+
+
+def line_filter_input():
+    """Pages with regions and lines for LINE_FILTER: the page image paints what the OrientationNet stand-in predicts
+    (test/tiny_models.py: white horizontal, green upwards, blue downwards). Lines running up and down in areas of
+    either direction, left to right, tilted and upside down; slivers at the left and right page edges and long lines
+    from the left edge; a page of short lines. Lines reaching the right page edge are a known bug
+    (test/engines/test_line_filter.py)."""
+    height, width = 600, 1000
+    image = np.full((height, width, 3), 255, dtype=np.uint8)
+    image[100:500, 100:300] = tiny_models.ORIENTATION_UP
+    image[100:500, 600:800] = tiny_models.ORIENTATION_DOWN
+
+    def line(baseline):
+        line = textline('', baseline, (20.0, 5.0))
+        return np.asarray(line.baseline), np.array(line.heights), np.asarray(line.polygon)
+
+    up, down = (lambda x: line([[x, 450], [x, 150]])), (lambda x: line([[x, 150], [x, 450]]))
+    pages = {
+        'directions': [(_box(80, 80, 320, 520), [up(200), down(240)]), (_box(580, 80, 820, 520), [down(700), up(740)]),
+                       (_box(850, 80, 990, 520), [up(920)]),
+                       (_box(350, 50, 560, 560), [line([[360, 100], [550, 100]]), line([[360, 300], [520, 220]]),
+                                                  line([[550, 400], [360, 400]]), line([[400, 550], [500, 380]])])],
+        'incomplete_page': [(_box(0, 50, 130, 550), [line([[5, 100], [100, 100]]), line([[10, 200], [700, 200]])]),
+                            (_box(150, 50, 850, 550), [line([[200, 300], [800, 300]]), line([[25, 400], [100, 400]])]),
+                            (_box(880, 50, 1000, 550), [line([[900, 500], [995, 500]])])],
+        'short_lines': [(_box(100, 100, 900, 500), [line([[200, 200], [350, 200]]), line([[200, 300], [420, 300]]),
+                                                    up(600)])],
+    }
+    inputs = {}
+    for name, regions in pages.items():
+        inputs[f'page/{name}'] = image
+        for i, (polygon, lines) in enumerate(regions):
+            inputs[f'polygon/{name}/{i}'] = polygon
+            for j, (baseline, heights, line_polygon) in enumerate(lines):
+                inputs[f'baseline/{name}/{i}/{j}'] = baseline
+                inputs[f'heights/{name}/{i}/{j}'] = heights
+                inputs[f'line_polygon/{name}/{i}/{j}'] = line_polygon
+    off = dict(FILTER_DIRECTIONS='no', FILTER_INCOMPLETE_PAGES='no', FILTER_PAGES_WITH_SHORT_LINES='no',
+               LENGTH_THRESHOLD=300)
+    configs = {'directions': {**off, 'FILTER_DIRECTIONS': 'yes'},
+               'incomplete_pages': {**off, 'FILTER_INCOMPLETE_PAGES': 'yes'},
+               'short_lines': {**off, 'FILTER_PAGES_WITH_SHORT_LINES': 'yes'},
+               'all': dict(FILTER_DIRECTIONS='yes', FILTER_INCOMPLETE_PAGES='yes', FILTER_PAGES_WITH_SHORT_LINES='yes',
+                           LENGTH_THRESHOLD=300)}
+    return inputs, {'configs': configs, 'pages': list(pages)}
+
+
 INPUTS = {'ctc': ctc_input, 'transformer': transformer_input, 'layout_cnn': layout_cnn_input, 'lm': lm_input,
           'region_sorter_transformer': region_sorter_transformer_input, 'smart_sorter': smart_sorter_input,
           'line_postprocessing': line_postprocessing_input, 'layout_postprocessing': layout_postprocessing_input,
-          'cropper': cropper_input}
+          'cropper': cropper_input, 'region_simple_threshold': region_simple_threshold_input,
+          'lines_simple_threshold': lines_simple_threshold_input, 'line_filter': line_filter_input}
 assert set(INPUTS) == set(frozen_engines.RUNNERS)
 MODELS = {  # the frozen models, written into data/<name>/ (the smart sorter and the cropper have none)
     'ctc': tiny_models.write_ctc,
@@ -372,9 +481,10 @@ MODELS = {  # the frozen models, written into data/<name>/ (the smart sorter and
     'layout_cnn': tiny_models.write_parsenet,
     'lm': tiny_models.write_lm,
     'region_sorter_transformer': lambda d: tiny_models.write_region_sorter(d, 'model.pt'),  # no 'cuda': one file
+    'line_filter': tiny_models.write_orientation_net,
 }
 GPU_FILES = {  # every config names model.pt; on CPU, which the checks run on, these engines load model.pt.cpu,
-    'ctc', 'transformer', 'layout_cnn',  # so the model.pt the writer saves next to it is not kept
+    'ctc', 'transformer', 'layout_cnn', 'line_filter',  # so the model.pt the writer saves next to it is not kept
 }
 
 

@@ -28,6 +28,10 @@ of the input image, so tests can predict it:
     baseline (as a blob 5 rows tall) with LINE_END_WEIGHT, so a yellow mark across a line can cut it in two;
   - non-ink whose first channel is bright (red, ``SEPARATOR``): a region separator, which keeps vertically adjacent
     lines in different regions when it lies along the top of the lower line.
+* OrientationNet (LINE_FILTER with FILTER_DIRECTIONS): the text direction it predicts at a pixel is the first
+  channel as its horizontal component and the second minus the third as its vertical one (upwards on the page): white
+  paper and dark ink read as horizontal, a green area (``ORIENTATION_UP``) as text running upwards, a blue one
+  (``ORIENTATION_DOWN``) as text running downwards.
 * Reading order (REGION_SORTER_TRANSFORMER): regions whose box in the page image is filled with a reading-order mark
   (``order_mark_level()``, a grey level in the first channel) come first, brightest mark first, whatever their
   position; the other regions follow by their left edge, then by their top edge, i.e. columns left to right, each
@@ -55,6 +59,8 @@ LM_PREFERENCE = 6.0
 PARSENET_DESCENDER_RATIO = 0.3
 LINE_END = (255, 255, 0)  # colours of the ParseNet stand-in input, see TinyParseNet
 SEPARATOR = (255, 0, 0)
+ORIENTATION_UP = (0, 255, 0)  # colours of the OrientationNet stand-in input, see TinyOrientationNet
+ORIENTATION_DOWN = (0, 0, 255)
 
 
 LEVEL_STEP = 25  # green levels of the OCR stand-ins' input: 255 is CHARACTERS[1], each LEVEL_STEP lower the next one
@@ -189,6 +195,12 @@ class TinyParseNet(nn.Module):
         separator = (1.0 - ink) * (x[:, 0:1] > 0.5).float()
         maps = torch.cat([ascender, self.descender_ratio * ascender, baseline, line_end, separator], dim=1)
         return maps, maps
+
+
+class TinyOrientationNet(nn.Module):
+    def forward(self, x: Tensor) -> Tensor:
+        """N,3,H,W -> N,2,H,W: the predicted text direction (x, y), y upwards on the page."""
+        return torch.stack([x[:, 0], x[:, 1] - x[:, 2]], dim=1)
 
 
 class TinyRegionSorter(nn.Module):
@@ -329,6 +341,12 @@ def write_parsenet(directory: str) -> str:
     return _save_script(TinyParseNet(), os.path.join(directory, 'model.pt'))
 
 
+def write_orientation_net(directory: str) -> str:
+    """Write a torchscript OrientationNet stand-in, return the model path (without the '.cpu' suffix)."""
+    os.makedirs(directory, exist_ok=True)
+    return _save_script(TinyOrientationNet(), os.path.join(directory, 'model.pt'))
+
+
 def write_lm(directory: str, characters=CHARACTERS) -> str:
     """Write a language model in brnolm's torchscript zip format, return its path.
 
@@ -362,6 +380,7 @@ WRITERS = {
     'ctc': lambda d: write_ctc(os.path.join(d, 'ctc')),
     'transformer': lambda d: write_transformer(os.path.join(d, 'transformer')),
     'parsenet': lambda d: write_parsenet(os.path.join(d, 'parsenet')),
+    'orientation_net': lambda d: write_orientation_net(os.path.join(d, 'orientation_net')),
     'lm': lambda d: write_lm(os.path.join(d, 'lm')),
     'region_sorter': lambda d: write_region_sorter(os.path.join(d, 'region_sorter')),
 }

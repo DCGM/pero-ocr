@@ -12,9 +12,9 @@ An engine does the actual work for one kind of config section: a layout method, 
 | `[LAYOUT_PARSER]` | `METHOD = LINE_POSTPROCESSING` (`LinePostprocessor`, no model) | `test_line_postprocessing.py` | `consistency/test_line_postprocessing.py` |
 | `[LAYOUT_PARSER]` | `METHOD = LAYOUT_POSTPROCESSING` (`LayoutPostprocessor`, no model) | `test_layout_postprocessing.py` | `consistency/test_layout_postprocessing.py` |
 | `[LAYOUT_PARSER]` | `METHOD = REGION_WHOLE_PAGE` (`WholePageRegion`) | `test_region_whole_page.py` | none: trivial, one rectangle from the page size, no library underneath |
-| `[LAYOUT_PARSER]` | `METHOD = REGION_SIMPLE_THRESHOLD` (`SimpleThresholdRegion`) | none: not covered by any test yet; it may be dropped (#101, #102) | none: as for the engine tests |
-| `[LAYOUT_PARSER]` | `METHOD = LINES_SIMPLE_THRESHOLD` (`TextlineExtractorSimple`) | none: not covered by any test yet; it may be dropped (#101, #102) | none: as for the engine tests |
-| `[LAYOUT_PARSER]` | `METHOD = LINE_FILTER` (`LineFilter`) | none: not covered by any test yet; it may be dropped (#101, #102) | none: as for the engine tests |
+| `[LAYOUT_PARSER]` | `METHOD = REGION_SIMPLE_THRESHOLD` (`SimpleThresholdRegion`, no model) | `test_region_simple_threshold.py` | `consistency/test_region_simple_threshold.py` |
+| `[LAYOUT_PARSER]` | `METHOD = LINES_SIMPLE_THRESHOLD` (`TextlineExtractorSimple` with `EngineLineDetectorSimple`, no model) | `test_lines_simple_threshold.py` | `consistency/test_lines_simple_threshold.py` |
+| `[LAYOUT_PARSER]` | `METHOD = LINE_FILTER` (`LineFilter`, with `LineFilterEngine` and `TorchOrientationNet` for the directions) | `test_line_filter.py` | `consistency/test_line_filter.py` |
 | `[LINE_CROPPER]` | `EngineLineCropper` (no model) | `test_line_cropper.py` | `consistency/test_line_cropper.py` |
 | `[OCR]` | CTC, any other `METHOD` (`PytorchEngineLineOCR`) | `test_ctc_engine.py` | `consistency/test_ctc_engine.py` |
 | `[OCR]` | `METHOD = pytorch_ocr-transformer` (`TransformerEngineLineOCR`) | `test_transformer_engine.py` | `consistency/test_transformer_engine.py` |

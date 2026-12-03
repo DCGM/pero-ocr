@@ -38,6 +38,11 @@ def parsenet_path(tiny_model_dir):
 
 
 @pytest.fixture(scope='session')
+def orientation_net_path(tiny_model_dir):
+    return os.path.join(tiny_model_dir, 'orientation_net', 'model.pt')
+
+
+@pytest.fixture(scope='session')
 def lm_path(tiny_model_dir):
     return os.path.join(tiny_model_dir, 'lm', 'model.pt')
 

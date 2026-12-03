@@ -1,0 +1,33 @@
+{
+ "configs": {
+  "directions": {
+   "FILTER_DIRECTIONS": "yes",
+   "FILTER_INCOMPLETE_PAGES": "no",
+   "FILTER_PAGES_WITH_SHORT_LINES": "no",
+   "LENGTH_THRESHOLD": 300
+  },
+  "incomplete_pages": {
+   "FILTER_DIRECTIONS": "no",
+   "FILTER_INCOMPLETE_PAGES": "yes",
+   "FILTER_PAGES_WITH_SHORT_LINES": "no",
+   "LENGTH_THRESHOLD": 300
+  },
+  "short_lines": {
+   "FILTER_DIRECTIONS": "no",
+   "FILTER_INCOMPLETE_PAGES": "no",
+   "FILTER_PAGES_WITH_SHORT_LINES": "yes",
+   "LENGTH_THRESHOLD": 300
+  },
+  "all": {
+   "FILTER_DIRECTIONS": "yes",
+   "FILTER_INCOMPLETE_PAGES": "yes",
+   "FILTER_PAGES_WITH_SHORT_LINES": "yes",
+   "LENGTH_THRESHOLD": 300
+  }
+ },
+ "pages": [
+  "directions",
+  "incomplete_page",
+  "short_lines"
+ ]
+}

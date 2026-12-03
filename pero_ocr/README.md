@@ -152,10 +152,10 @@ Put the regions in reading order.
 |---|---|
 | `REGION_WHOLE_PAGE` | none: one region covering the page |
 | `REGION_SIMPLE_THRESHOLD` | none |
-| `LINES_SIMPLE_THRESHOLD` | `ADAPTIVE_THRESHOLD`, `BLOCK_SIZE`, `MINIMUM_LENGTH`, `IGNORED_BORDER_PIXELS`, no defaults |
-| `LINE_FILTER` | `FILTER_DIRECTIONS` (with `MODEL_PATH`), `FILTER_INCOMPLETE_PAGES`, `FILTER_PAGES_WITH_SHORT_LINES` (with `LENGTH_THRESHOLD`), `CATEGORIES`, `USE_CPU` |
+| `LINES_SIMPLE_THRESHOLD` | `ADAPTIVE_THRESHOLD`, `BLOCK_SIZE`, `MINIMUM_LENGTH` (in effect a minimum region width: every line spans its region), `IGNORED_BORDER_PIXELS`, no defaults |
+| `LINE_FILTER` | `FILTER_DIRECTIONS` (with `MODEL_PATH`), `FILTER_INCOMPLETE_PAGES`, `FILTER_PAGES_WITH_SHORT_LINES` (with `LENGTH_THRESHOLD`), `CATEGORIES`, `USE_CPU`; a filter left out is off |
 
-The last three are not covered by tests and may be dropped (#101, #102).
+The last three are older engines, kept as they are (#101, #102).
 
 ## `[LINE_CROPPER]`
 

@@ -59,6 +59,30 @@ def page_image(n_lines: int = 3, width: int = 800, height: int = 600, line_heigh
     return img
 
 
+PAPER, INK = 235, 30  # grey levels of paper_page(): the model-free layout engines read dark ink on light paper
+
+
+def paper_page(size=(600, 800), blocks=(), bands=()) -> np.ndarray:
+    """Page for the model-free layout engines (REGION_SIMPLE_THRESHOLD, LINES_SIMPLE_THRESHOLD), which threshold the
+    image itself and so read real-document polarity: dark ink on light paper (no model, no black padding), uint8
+    HxWx3. ``blocks``: (left, top, width, n_lines) blocks of text lines 20 px high, 36 px apart, each line a row of
+    "words" of different widths (fixed per block); ``bands``: (left, top, right, bottom) solid ink boxes. Every line or
+    band has exactly one bottom edge, so the line engine finds one candidate per line, never two equal ones close
+    together (it breaks ties between equal ones in an order numpy 2 changes, #101)."""
+    img = np.full(tuple(size) + (3,), PAPER, dtype=np.uint8)
+    for left, top, width, n_lines in blocks:
+        rng = np.random.default_rng(left * 1000 + top)
+        for i in range(n_lines):
+            y, x = top + 36 * i, left
+            while x < left + width - 30:
+                w = int(rng.integers(20, 60))
+                img[y:y + 20, x:min(x + w, left + width)] = INK
+                x += w + 12
+    for left, top, right, bottom in bands:
+        img[top:bottom, left:right] = INK
+    return img
+
+
 def layout_page(text=(), line_ends=(), separators=(), size=(600, 800)) -> np.ndarray:
     """Page for the ParseNet stand-in, uint8 HxWx3: boxes (left, top, right, bottom) of white text blocks (one line
     each, its height is the line height), of yellow line-end marks (ink, cut the line they cross) and of red region

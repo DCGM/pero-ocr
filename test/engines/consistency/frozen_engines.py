@@ -30,7 +30,9 @@ from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
 from pero_ocr.decoding.decoders import BLANK_SYMBOL, CTCPrefixLogRawNumpyDecoder
 from pero_ocr.decoding.decoding_itf import construct_lm
 from pero_ocr.decoding.lm_wrapper import LMWrapper
-from pero_ocr.document_ocr.page_parser import LayoutExtractor, LayoutPostprocessor, LinePostprocessor
+from pero_ocr.document_ocr.page_parser import (LayoutExtractor, LayoutPostprocessor, LineFilter, LinePostprocessor,
+                                               TextlineExtractorSimple)
+from pero_ocr.layout_engines.simple_region_engine import SimpleThresholdRegion
 from pero_ocr.layout_engines.smart_sorter import SmartRegionSorter
 from pero_ocr.layout_engines.transformer_sorter import TransformerRegionSorter
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
@@ -212,6 +214,56 @@ def run_layout_postprocessing(directory, inputs, params):
     return _run_model_free_layout_engine(LayoutPostprocessor, inputs, params)
 
 
+def _section(options):
+    config = configparser.ConfigParser()
+    config.read_dict({'S': {key.upper(): str(value) for key, value in options.items()}})
+    return config['S']
+
+
+def run_region_simple_threshold(directory, inputs, params):
+    """REGION_SIMPLE_THRESHOLD (SimpleThresholdRegion, no options): the regions it finds on every frozen page."""
+    engine = SimpleThresholdRegion(_section({}))
+    out = {}
+    for name in params['pages']:
+        image = inputs[f'page/{name}']
+        layout = engine.process_page(image, PageLayout(id=name, page_size=image.shape[:2]))
+        out[f'{name}/region_ids'] = np.array([region.id for region in layout.regions], dtype=str)
+        for k, region in enumerate(layout.regions):
+            out[f'{name}/polygon/{k}'] = np.asarray(region.polygon)
+    return out
+
+
+def run_lines_simple_threshold(directory, inputs, params):
+    """LINES_SIMPLE_THRESHOLD (TextlineExtractorSimple) under every frozen config, on every frozen page with its frozen
+    regions (polygon/<page>/<region>): the lines it puts into them."""
+    out = {}
+    for config_name, options in params['configs'].items():
+        engine = TextlineExtractorSimple(_section(options))
+        for name in params['pages']:
+            image = inputs[f'page/{name}']
+            layout = engine.process_page(image, _layout_from_arrays(inputs, name, image.shape[:2]))
+            out.update(_layout_engine_outputs(layout, f'{config_name}/{name}'))
+            for k, region in enumerate(layout.regions):
+                out[f'{config_name}/{name}/line_ids/{k}'] = np.array([line.id for line in region.lines], dtype=str)
+    return out
+
+
+def run_line_filter(directory, inputs, params):
+    """LINE_FILTER (LineFilter, with the frozen OrientationNet for the directions) under every frozen config, on every
+    frozen page with its frozen regions and lines: the ids of the regions and lines it keeps."""
+    out = {}
+    for config_name, options in params['configs'].items():
+        engine = LineFilter(_section({'MODEL_PATH': os.path.join(directory, 'model.pt'), 'USE_CPU': 'yes', **options}),
+                            CPU, '')
+        for name in params['pages']:
+            image = inputs[f'page/{name}']
+            layout = engine.process_page(image, _layout_from_arrays(inputs, name, image.shape[:2]))
+            out[f'{config_name}/{name}/region_ids'] = np.array([region.id for region in layout.regions], dtype=str)
+            out[f'{config_name}/{name}/line_ids'] = np.array(
+                [line.id for region in layout.regions for line in region.lines], dtype=str)
+    return out
+
+
 def run_cropper(directory, inputs, params):
     page = inputs['page']
     out = {}
@@ -234,7 +286,8 @@ def run_cropper(directory, inputs, params):
 RUNNERS = {'ctc': run_ctc, 'transformer': run_transformer, 'layout_cnn': run_layout_cnn, 'lm': run_lm,
            'region_sorter_transformer': run_region_sorter_transformer, 'smart_sorter': run_smart_sorter,
            'line_postprocessing': run_line_postprocessing, 'layout_postprocessing': run_layout_postprocessing,
-           'cropper': run_cropper}
+           'cropper': run_cropper, 'region_simple_threshold': run_region_simple_threshold,
+           'lines_simple_threshold': run_lines_simple_threshold, 'line_filter': run_line_filter}
 
 
 # --- reading, writing, comparing ----------------------------------------------------------------------------------
