@@ -1,17 +1,12 @@
 from os.path import isabs, join
-import sys
 import logging
-import subprocess
 import json
 
 logger = logging.getLogger(__name__)
 
 try:
-    subprocess.check_output(
-        '{} -c "import numba"'.format(sys.executable), shell=True
-    )
-    logging.info('numba available, importing jit')
     from numba import jit
+    logging.info('numba available, importing jit')
 except Exception:
     logging.warning('cannot import numba, creating dummy jit definition')
 
