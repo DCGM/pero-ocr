@@ -10,7 +10,8 @@ any change, and the document for the part you change (`docs/README.md` lists the
 - Before opening or updating a pull request, read `docs/CONTRIBUTING.md`, "Branches and pull requests" and "Tests":
   its description ends with a `Tests` section (the template has it). When working
   for a maintainer (with `pero-ocr-private`: the GPU tier, merging, a release), read its "For maintainers" too;
-  `master` is only ever fast-forwarded, never merged into with GitHub's buttons.
+  `main` is only ever fast-forwarded, never merged into with GitHub's buttons; both `main` and `develop` are
+  protected (`docs/CONTRIBUTING.md`, "Branch protection").
 - Before adding, changing or removing a config option, a key of the OCR model's json or a `parse-folder` option,
   read `pero_ocr/README.md`, and update it in the same change.
 - Before changing what pero-ocr reads or writes (PAGE XML, ALTO, logits, the other outputs), read

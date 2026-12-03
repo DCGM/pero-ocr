@@ -13,7 +13,7 @@
 
 <!-- Filled in by a maintainer (docs/CONTRIBUTING.md, "For maintainers"). Required before merging a change that can
      influence the benchmark's records; for a change of documentation or tests only, one line: "not needed:
-     documentation only". Into develop: the develop tier; into master: the official tier.
+     documentation only". Into develop: the develop tier; into main: the official tier.
      Below the list, a few sentences: the verdicts and what the differences are; for a FAIL or EXPECTED, why the change
      is right. Then the summary.md of each consistency report (benchmark/consistency/consistency.py), collapsed, one
      <details> block per report. This pull request is public: no model names, pages or paths. -->

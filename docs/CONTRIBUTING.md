@@ -30,7 +30,7 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 ## Branches and pull requests
 
 - **Work happens on `develop`.** Branch from it (`git clone -b develop git@github.com:DCGM/pero-ocr.git`) and open the
-  pull request into it. Never into `master`: it holds the releases, which the maintainers make.
+  pull request into it. Never into `main`: it holds the releases, which the maintainers make.
 - **The description says what the change does and why, and ends with a `Tests` section**: the result of the test
   suite on the last commit ("Tests", below). GitHub fills in the template (`.github/pull_request_template.md`) when the
   pull request is opened.
@@ -179,7 +179,7 @@ are and how a benchmark is run; this section says when.
   records of the target branch:
   - into `develop`: the **develop tier**, the develop benchmark with its base registry plus the extensions for what
     the change can influence;
-  - into `master` (a release, below): always the **official tier**.
+  - into `main` (a release, below): always the **official tier**.
 
   A change of documentation or tests only does not need it.
 - **A change pushed after the run that can influence the records needs a new run.**
@@ -204,7 +204,18 @@ are and how a benchmark is run; this section says when.
 - **Otherwise a merge commit** ("Create a merge commit"), for a pull request that cannot be fast-forwarded: an old
   branch whose author cannot update it, a rebase that would rewrite work others build on. `develop`'s new tip then
   has no records of its own; the next GPU tier records them first.
-- `master` is different: it is only ever fast-forwarded (below, "Releases").
+- `main` is different: it is only ever fast-forwarded (below, "Releases").
+
+### Branch protection
+
+Two rulesets (Settings → Rules → Rulesets) hold these rules on GitHub; the repository admins are on their bypass
+lists:
+
+- **`main`**: no deletion, no force push, changes only through a pull request and no update at all except by the
+  admins, who make the release fast-forward (a push of the release pull request's head, below).
+- **`develop`**: no deletion, no force push, changes only through a pull request and only by the admins: they merge
+  it with "Create a merge commit" (the other buttons are off) or make the fast-forward above, a push of the head of
+  the reviewed pull request. Everybody else opens pull requests and reviews.
 
 ### Keeping `pero-ocr-private` in step
 
@@ -216,26 +227,26 @@ are and how a benchmark is run; this section says when.
 
 ### Releases
 
-A release is a `develop` commit on which the official tier was run. `master` is fast-forwarded to it, so that the
-release, the tip of `master`, the tag and the official records are the same commit.
+A release is a `develop` commit on which the official tier was run. `main` is fast-forwarded to it, so that the
+release, the tip of `main`, the tag and the official records are the same commit.
 
 1. **Prepare the release on `develop`** with an ordinary pull request: the version in `pyproject.toml` and its
    section in `CHANGELOG.md`.
 2. **Freeze `develop`**: from now until step 5, nothing is merged into it.
-3. **Open a pull request from `develop` into `master`** (`gh pr create --base master --head develop`): the review
+3. **Open a pull request from `develop` into `main`** (`gh pr create --base main --head develop`): the review
    and the record of the release.
 4. **Run the test suite and the official tier on its last commit** and fill in the `Tests` section with its `GPU
    tier`. The records are kept as `pero-ocr-private` says, once the release is made.
-5. **Fast-forward `master` to that commit**, never with GitHub's merge buttons:
+5. **Fast-forward `main` to that commit**, never with GitHub's merge buttons:
 
-       git push origin <commit>:master
+       git push origin <commit>:main
 
    Git refuses anything that is not a fast-forward. GitHub marks the pull request as merged by itself, because its
-   head is now in `master`. The buttons would not keep the release on the tested commit: "Create a merge commit" adds
+   head is now in `main`. The buttons would not keep the release on the tested commit: "Create a merge commit" adds
    a commit without records, "Rebase and merge" and "Squash and merge" re-create the commits with new hashes.
 6. **Tag the commit** `v<version>` and create the GitHub Release with a copy of the version's section of
    `CHANGELOG.md`.
 7. **`develop` is open again.**
 
-`master` thus only ever moves forward to a tested `develop` commit, and nothing exists on `master` that `develop` does
+`main` thus only ever moves forward to a tested `develop` commit, and nothing exists on `main` that `develop` does
 not have.
