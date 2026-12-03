@@ -71,9 +71,9 @@ The crops are 8-bit images with three channels in OpenCV's order, **BGR**, also 
   lines drawn by hand or by another tool get heights estimated from their polygon, which can differ systematically. If
   the model will run after pero-ocr's layout model, take the lines of the training pages from it too, and put the text
   into them.
-- **Augmentation** is up to the training, and heavy augmentation usually helps: noise, blur, scale, shifts, crops
-  taller or shorter than the heights say. The model must read the plain crops well, since those are what it gets, so
-  they stay part of the training data.
+- **Augmentation** is up to the training, and heavy augmentation usually helps: the crop keeps its height, and its
+  content is distorted in any way (geometry, proportions, colour, noise, blur). The model must read the plain crops
+  well, since those are what it gets, so they stay part of the training data.
 
 ### The cropper settings belong to the model
 
