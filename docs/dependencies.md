@@ -40,9 +40,10 @@ matters to deployed models that were trained and tuned on the old behaviour.
 How the legacy lock was established is in issue #94 ("Stable dependency basis"); the move to Python 3.12 in issue #97,
 with the measurements of the newest releases in issue #99.
 
-**Python 3.14 is not tested.** torch does not support TorchScript, which pero-ocr loads every network with, on Python
-3.14 (it warns that it may break); with the legacy code, the CPU suite passed there apart from the frozen checks
-(issue #97).
+**Python 3.14 is not claimed.** pero-ocr installs there from wheels and the whole CPU suite passes, frozen checks
+included (torch 2.13, numpy 2.5, shapely 2.2, opencv 5.1; issue #97), but torch declares TorchScript, which pero-ocr
+loads every network with, unsupported on Python 3.14 ("may break"), and real models were not tried there. It follows
+the move away from TorchScript (issue #107).
 
 ## Bounds and the lock
 
