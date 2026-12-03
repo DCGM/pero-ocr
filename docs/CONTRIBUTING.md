@@ -4,6 +4,10 @@ The rules every change to pero-ocr follows, whoever makes it. Each rule is compl
 explain the parts they concern, how they are built and why (`docs/README.md`). How to run the tests is in
 `test/README.md`, how to run the benchmark in `benchmark/README.md`.
 
+Everything up to "For maintainers" is for every contributor. The last section is only for the maintainers: those with
+access to the private repository `pero-ocr-private`, which holds the models, benchmarks and records that are not
+public. They run the GPU tier, merge pull requests and make releases.
+
 ## The repository is public
 
 pero-ocr, its issues and its pull requests are public. Never put concrete production details into them: not into
@@ -26,27 +30,18 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 ## Branches and pull requests
 
 - **Work happens on `develop`.** Branch from it (`git clone -b develop git@github.com:DCGM/pero-ocr.git`) and open the
-  pull request into it. `master` holds the releases: a pull request into `master` is a release.
-- **A pull request is merged only after the GPU tier was run on its last commit.** The GPU tier runs the benchmark
-  with real models on real pages, which are not public, and compares its records with those of the target branch
-  (`docs/testing.md`, "The GPU tier"):
-  - into `develop`: the **develop tier**, the develop benchmark with its base registry plus the extensions for what
-    the change can influence;
-  - into `master`: the **official tier**.
-
-  Which benchmarks, registries and models the tiers run, and how, is described in the maintainers' private repository
-  `pero-ocr-private`. Contributors without access to it leave the GPU tier to a maintainer.
-- **A change pushed after the run that can influence the records needs a new run**; a change of documentation or
-  tests only does not.
-- **The description says what the change does and why, and ends with a `GPU tier` section**, filled in by whoever ran
-  it: the tier, the commit, the registries, a few sentences on the verdicts and the differences (for a FAIL or
-  EXPECTED, why the change is right), and the `summary.md` of each consistency report (verdicts and the largest
-  differences per stage, no unit names), collapsed in a `<details>` block whose summary line gives the verdict.
-  Nothing else concrete: no model names, pages or paths; the full report stays with the private records.
-
-  The section is in the template `.github/PULL_REQUEST_TEMPLATE/gpu_tier.md`. GitHub does not fill it in by itself
-  (pull requests into other branches do not need it): open the pull request with `gh pr create --template
-  gpu_tier.md`, or add `?template=gpu_tier.md` to the URL of the page that opens it, or copy the section.
+  pull request into it. Never into `master`: it holds the releases, which the maintainers make.
+- **The description says what the change does and why, and ends with a `Tests` section**: the result of the test
+  suite on the last commit ("Tests", below). GitHub fills in the template (`.github/pull_request_template.md`) when the
+  pull request is opened.
+- **Before merging a change that can influence the benchmark's records, a maintainer runs the GPU tier** on its last
+  commit: the benchmark with real models on real pages, which are not public, compared with the records of `develop`
+  (`docs/testing.md`, "The GPU tier"). The maintainer adds its result to the `Tests` section; you need to do nothing
+  for it, but a change pushed after the run that can influence the records needs a new run, so say when the pull
+  request is ready.
+- **Say in the description when the change concerns the benchmark** (its scripts, options or records), the GPU tier,
+  the basis environment or the config options of the engines: the maintainers then update `pero-ocr-private`
+  ("For maintainers", below).
 
 ## Documentation
 
@@ -64,6 +59,11 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 
 - **Every change keeps `pytest` green**, in the basis environment (`requirements/lock.txt`). A test that fails because
   of a deliberate change is updated in the same change, never deleted or loosened to make it pass.
+- **A pull request reports its tests in a `Tests` section**, the last of its description: the commit, the test
+  suite's result on it (the environment, the lock and its Python or which other, and pytest's last line: passed,
+  xfailed, nothing failed), and any other check the change needed (a script run by hand, a fresh install). The GPU
+  tier, when it is run, is the subsection `GPU tier` ("For maintainers"). An issue that reports tests (a release, a
+  verification) ends with the same section.
 - **A test goes into the tier of what it tests**, and every test file starts with a docstring saying what it covers.
   The tiers and how to choose one are in `docs/testing.md`, "The tiers follow the call stack".
 - **Every new engine gets engine tests and a consistency check**, unless it cannot have a meaningful check: its model
@@ -166,3 +166,61 @@ dependencies rely on its records (`docs/benchmark.md`).
   explicitly, with a comment saying what and why.
 - **Check it when adding an engine or changing one**: process the same pages once in a longer sequence and once each
   after other predecessors; their records must be identical (apart from the creation times in PAGE XML).
+
+## For maintainers
+
+For those with access to `pero-ocr-private`. Its `AGENTS.md` says where the models, benchmarks, registries and records
+are and how a benchmark is run; this section says when.
+
+### The GPU tier
+
+- **A pull request that can influence the benchmark's records** (a change of pero-ocr's code, its dependencies, the
+  benchmark or the configs) **is merged only after the GPU tier was run on its last commit**, compared with the
+  records of the target branch:
+  - into `develop`: the **develop tier**, the develop benchmark with its base registry plus the extensions for what
+    the change can influence;
+  - into `master` (a release, below): always the **official tier**.
+
+  A change of documentation or tests only does not need it.
+- **A change pushed after the run that can influence the records needs a new run.**
+- **The result goes into the subsection `GPU tier` of the `Tests` section** (the template has it), filled in by
+  whoever ran it: the tier and the registries, a few sentences on the verdicts and the differences (for a FAIL or
+  EXPECTED, why the change is right), and the `summary.md` of each consistency report (verdicts and the largest
+  differences per stage, no unit names), collapsed in a `<details>` block whose summary line gives the verdict. When
+  the tier is not needed, the subsection says so in one line ("not needed: documentation only"). Nothing else
+  concrete: no model names, pages or paths; the full report stays with the private records (above, "The repository
+  is public").
+
+### Keeping `pero-ocr-private` in step
+
+- **A pull request into `develop` that changes what `pero-ocr-private` describes also updates it**, before or with the
+  merge: the benchmark's scripts, options and records, the GPU tier, the basis environment, the config options of the
+  stored engines. `pero-ocr-private` records the `develop` commit it was last checked against, and whoever works with
+  it checks the pero-ocr changes since then (its `AGENTS.md`), because not every change of pero-ocr comes with its
+  update.
+
+### Releases
+
+A release is a `develop` commit on which the official tier was run. `master` is fast-forwarded to it, so that the
+release, the tip of `master`, the tag and the official records are the same commit.
+
+1. **Prepare the release on `develop`** with an ordinary pull request: the version in `pyproject.toml` and its
+   section in `CHANGELOG.md`.
+2. **Freeze `develop`**: from now until step 5, nothing is merged into it.
+3. **Open a pull request from `develop` into `master`** (`gh pr create --base master --head develop`): the review
+   and the record of the release.
+4. **Run the test suite and the official tier on its last commit** and fill in the `Tests` section with its `GPU
+   tier`. The records are kept as `pero-ocr-private` says, once the release is made.
+5. **Fast-forward `master` to that commit**, never with GitHub's merge buttons:
+
+       git push origin <commit>:master
+
+   Git refuses anything that is not a fast-forward. GitHub marks the pull request as merged by itself, because its
+   head is now in `master`. The buttons would not keep the release on the tested commit: "Create a merge commit" adds
+   a commit without records, "Rebase and merge" and "Squash and merge" re-create the commits with new hashes.
+6. **Tag the commit** `v<version>` and create the GitHub Release with a copy of the version's section of
+   `CHANGELOG.md`.
+7. **`develop` is open again.**
+
+`master` thus only ever moves forward to a tested `develop` commit, and nothing exists on `master` that `develop` does
+not have.
