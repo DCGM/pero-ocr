@@ -15,11 +15,9 @@ import sys
 import time
 from multiprocessing import Pool
 
-import torch
-from safe_gpu import safe_gpu
-
 from pero_ocr import utils  # noqa: F401 -- there is code executed upon import here.
 from pero_ocr.core.layout import PageLayout
+from pero_ocr.device import add_device_arguments, device_from_arguments
 from pero_ocr.document_ocr.page_parser import PageParser
 
 
@@ -45,8 +43,7 @@ def parse_arguments():
 
     parser.add_argument('--word-splitters', default=None, type=str, help='Word splitters for ALTO XML export.')
 
-    parser.add_argument('--device', choices=["gpu", "cpu"], default="gpu")
-    parser.add_argument('--gpu-id', type=int, default=None, help='If set, the computation runs of the specified GPU, otherwise safe-gpu is used to allocate first unused GPU.')
+    add_device_arguments(parser)
 
     parser.add_argument('--process-count', type=int, default=1, help='Number of parallel processes (this works mostly only for line cropping and it probably fails and crashes for most other uses cases).')
     args = parser.parse_args()
@@ -109,19 +106,6 @@ def load_already_processed_files(directories: List[Optional[str]]) -> Set[str]:
                 already_processed = already_processed.intersection(files)
 
     return already_processed
-
-
-def get_device(device, gpu_index=None, logger=None):
-    if gpu_index is None:
-        if device == "gpu":
-            safe_gpu.claim_gpus(logger=logger)
-            torch_device = torch.device("cuda")
-        else:
-            torch_device = torch.device("cpu")
-    else:
-        torch_device = torch.device(f"cuda:{gpu_index}")
-
-    return torch_device
 
 
 class LMDB_writer(object):
@@ -280,7 +264,7 @@ def main():
     setup_logging(config['PARSE_FOLDER'])
     logger = logging.getLogger()
 
-    device = get_device(args.device, args.gpu_id, logger)
+    device = device_from_arguments(args)
 
     page_parser = PageParser(config, config_path=os.path.dirname(config_path), device=device)
 

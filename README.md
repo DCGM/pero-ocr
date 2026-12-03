@@ -63,6 +63,7 @@ config.read(config_path)
 # Init the OCR pipeline. 
 # You have to specify config_path to be able to use relative paths
 # inside the config file.
+# The device: by default the first GPU, otherwise the CPU; or pass one, e.g. device=torch.device('cuda:1').
 page_parser = PageParser(config, config_path=os.path.dirname(config_path))
 
 # Read the document page image.

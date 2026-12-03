@@ -26,7 +26,8 @@ matters to deployed models that were trained and tuned on the old behaviour.
   loosened, so that a project using pero-ocr can resolve it together with its own dependencies and get current
   releases, also on Python 3.10. Installs from the ranges work and pass the CPU suite, but only the lock is guaranteed
   to give exactly its results: other releases of opencv, shapely or torch can change crops, polygons or layouts
-  slightly (the frozen consistency checks show it, below).
+  slightly (the frozen consistency checks show it, below). safe-gpu, which only `--claim-gpu` of the scripts uses,
+  is an optional extra: `pip install "pero-ocr[safe-gpu]"`; the lock includes it.
 
 ## What has been tested
 

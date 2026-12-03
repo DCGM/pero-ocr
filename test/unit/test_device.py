@@ -1,0 +1,110 @@
+"""pero_ocr.device: how the torch device is chosen (resolve_device) and the scripts' options for it
+(add_device_arguments). The GPU cases run on any machine: torch's view of the GPUs is replaced."""
+import argparse
+import sys
+import types
+
+import pytest
+import torch
+
+from pero_ocr import device as dev
+
+
+@pytest.fixture
+def gpus(monkeypatch):
+    """Pretend torch sees ``n`` GPUs."""
+    def set_gpus(n):
+        monkeypatch.setattr(torch.cuda, 'is_available', lambda: n > 0)
+        monkeypatch.setattr(torch.cuda, 'device_count', lambda: n)
+        monkeypatch.setattr(torch.cuda, 'get_device_name', lambda d=None: 'fake GPU')
+    return set_gpus
+
+
+def test_auto_takes_the_gpu_when_there_is_one(gpus):
+    gpus(2)
+    assert dev.resolve_device() == torch.device('cuda')
+
+
+def test_auto_falls_back_to_the_cpu(gpus):
+    gpus(0)
+    assert dev.resolve_device('auto') == torch.device('cpu')
+
+
+@pytest.mark.parametrize('spec', ['cpu', 'cuda', 'cuda:1'])
+def test_explicit_devices_are_torch_devices(gpus, spec):
+    gpus(2)
+    assert dev.resolve_device(spec) == torch.device(spec)
+
+
+@pytest.mark.parametrize('spec', ['cuda', 'cuda:0'])
+def test_an_explicit_gpu_without_a_gpu_fails(gpus, spec):
+    gpus(0)
+    with pytest.raises(RuntimeError, match='no GPU'):
+        dev.resolve_device(spec)
+
+
+def test_a_gpu_number_beyond_the_visible_ones_fails(gpus):
+    gpus(2)
+    with pytest.raises(RuntimeError, match='only 2 GPU'):
+        dev.resolve_device('cuda:2')
+
+
+@pytest.mark.parametrize('spec', ['gpu', 'cuda:x', 'cuda1', 'mps-or-what'])
+def test_unknown_devices_fail(spec):
+    with pytest.raises(ValueError, match='unknown device'):
+        dev.resolve_device(spec)
+
+
+@pytest.fixture
+def fake_safe_gpu(monkeypatch):
+    claims = []
+    module = types.ModuleType('safe_gpu.safe_gpu')
+    module.claim_gpus = lambda logger=None: claims.append(True)
+    package = types.ModuleType('safe_gpu')
+    package.safe_gpu = module
+    monkeypatch.setitem(sys.modules, 'safe_gpu', package)
+    monkeypatch.setitem(sys.modules, 'safe_gpu.safe_gpu', module)
+    return claims
+
+
+def test_claim_gpu_claims_with_safe_gpu_and_runs_on_the_claimed_gpu(gpus, fake_safe_gpu):
+    gpus(1)
+    assert dev.resolve_device(claim_gpu=True) == torch.device('cuda')
+    assert fake_safe_gpu == [True]
+
+
+@pytest.mark.parametrize('spec', ['cpu', 'cuda', 'cuda:0'])
+def test_claim_gpu_with_an_explicit_device_is_refused(gpus, fake_safe_gpu, spec):
+    gpus(1)
+    with pytest.raises(ValueError, match='not together'):
+        dev.resolve_device(spec, claim_gpu=True)
+    assert fake_safe_gpu == []
+
+
+def test_claim_gpu_without_safe_gpu_names_the_extra(monkeypatch):
+    monkeypatch.setitem(sys.modules, 'safe_gpu', None)  # import fails as if it were not installed
+    with pytest.raises(RuntimeError, match=r'pero-ocr\[safe-gpu\]'):
+        dev.resolve_device(claim_gpu=True)
+
+
+def parse(*argv):
+    return dev.add_device_arguments(argparse.ArgumentParser()).parse_args(list(argv))
+
+
+def test_the_options_default_to_auto_without_a_claim(gpus):
+    gpus(0)
+    args = parse()
+    assert (args.device, args.claim_gpu) == ('auto', False)
+    assert dev.device_from_arguments(args) == torch.device('cpu')
+
+
+def test_the_options_reach_resolve_device(gpus, fake_safe_gpu):
+    gpus(2)
+    assert dev.device_from_arguments(parse('--device', 'cuda:1')) == torch.device('cuda:1')
+    assert dev.device_from_arguments(parse('--claim-gpu')) == torch.device('cuda') and fake_safe_gpu == [True]
+
+
+@pytest.mark.parametrize('argv', [['--gpu-id', '0'], ['--set-gpu']])
+def test_the_old_options_are_gone(argv):
+    with pytest.raises(SystemExit):
+        parse(*argv)

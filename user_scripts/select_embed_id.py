@@ -14,9 +14,8 @@ import lmdb
 import sys
 from sklearn.cluster import KMeans
 
-from safe_gpu import safe_gpu
-
 from pero_ocr.core.layout import PageLayout
+from pero_ocr.device import add_device_arguments, device_from_arguments
 from pero_ocr.document_ocr.page_parser import PageParser
 from pero_ocr.utils import compose_path
 
@@ -35,7 +34,7 @@ def parse_arguments():
                                                                           'cluster randomly, instead pick the nearest'
                                                                           'to the cluster center.')
     parser.add_argument('--representative-embed-ids', type=str, help='Clustering is not performed.')
-    parser.add_argument('--set-gpu', action='store_true', help='Sets visible CUDA device to first unused GPU.')
+    add_device_arguments(parser)
     parser.add_argument('--out', type=str)
     args = parser.parse_args()
     return args
@@ -47,10 +46,8 @@ def main():
     config = configparser.ConfigParser()
     config.read(args.config)
 
-    if args.set_gpu:
-        gpu_owner = safe_gpu.GPUOwner()
-
-    page_parser = PageParser(config, config_path=os.path.dirname(args.config))
+    device = device_from_arguments(args)
+    page_parser = PageParser(config, config_path=os.path.dirname(args.config), device=device)
     page_parser.ocr.ocr_engine.batch_size = args.batch_size
     page_parser.ocr.ocr_engine.max_input_horizontal_pixels = 480 * args.batch_size
 
