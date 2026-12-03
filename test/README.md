@@ -17,7 +17,7 @@ How to run the tests and what each folder holds. Why the suite is built this way
 
 | folder | what | needs |
 |---|---|---|
-| `cli/` | `user_scripts/parse_folder.py` end to end: files, flags, process behaviour | CPU, ~20 s |
+| `cli/` | `user_scripts/parse_folder.py` end to end: files, flags, process behaviour; `user_scripts/check_ocr_model.py` on good and broken tiny models | CPU, ~20 s |
 | `page_parser/` | `PageParser` built from config: which sections run and in which order, numbered sections, what `PageParser` itself does with the result, and full production-like pipelines | CPU |
 | `stages/` | every kind of config section as a stage: which engine a section builds, and what the stage does around the engine that is the same for all its engines | CPU |
 | `engines/` | every engine as a black box, with all its options, driven by tiny torchscript models; YOLO with a fake ultralytics. The engines and their tests: `engines/README.md` | CPU |

@@ -39,6 +39,21 @@ Only on the command line:
 | `--claim-gpu` | claim a GPU that no process uses and run on it, for machines shared with other jobs: needs safe-gpu (`pip install "pero-ocr[safe-gpu]"`); not together with `--device`. The same in `select_embed_id.py` |
 | `--process-count` | pages processed in parallel processes; works mostly for line cropping only |
 
+## Checking an OCR model: `check-ocr-model`
+
+`check-ocr-model <ocr_engine.json>` (`user_scripts/check_ocr_model.py`) checks whether pero-ocr can run an OCR model:
+its json, its files, what the network returns, and the engine on test crops; with line images, also the CER. It prints
+`PASS`, `WARN` or `FAIL` per check and exits with 1 if a check fails. What it checks and why: `docs/models.md`,
+"Checking a model".
+
+| option | meaning |
+|---|---|
+| `--method` | `ctc` (default) or `transformer`: the engine that runs the model (`[OCR] METHOD`) |
+| `--lines` | line images to read: a file with `<image> <text>` per line, as `--output-transcriptions-file-path` of `parse-folder` writes it; reports the CER and the worst lines |
+| `--line-images` | the folder of the line images (default: the folder of `--lines`), as `--output-line-path` of `parse-folder` writes it |
+| `--device` | `all` (default: the CPU, and the first GPU if there is one), `cpu` or `cuda` |
+| `--max-cer` | fail if the CER on `--lines` is above this, in percent |
+
 ## How the configuration is read
 
 The configuration is read with Python's `configparser`:

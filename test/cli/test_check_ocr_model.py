@@ -1,0 +1,160 @@
+"""user_scripts/check_ocr_model.py (check-ocr-model) with the tiny OCR models on the CPU: a model pero-ocr can run
+passes, each way a delivered model can break pero-ocr fails, and given line images it reports the CER."""
+import json
+import os
+import subprocess
+import sys
+
+import cv2
+import pytest
+
+from test import tiny_models
+from test.conftest import REPO_DIR
+from test.synthetic import text_line
+from user_scripts.check_ocr_model import check
+
+SCRIPT = os.path.join(REPO_DIR, 'user_scripts', 'check_ocr_model.py')
+LINES = {'l1.png': 'bad cab', 'l2.png': 'dab', 'l3.png': 'cd'}
+
+
+def run(json_path, capsys, **kwargs):
+    ok = check(json_path, device='cpu', **kwargs)
+    return ok, capsys.readouterr().out
+
+
+def edit_json(json_path, **changes):
+    with open(json_path, encoding='utf8') as f:
+        config = json.load(f)
+    for key, value in changes.items():
+        if value is None:
+            del config[key]
+        else:
+            config[key] = value
+    with open(json_path, 'w', encoding='utf8') as f:
+        json.dump(config, f, ensure_ascii=False)
+
+
+@pytest.fixture
+def lines(tmp_path):
+    folder = tmp_path / 'lines'
+    folder.mkdir()
+    for name, text in LINES.items():
+        cv2.imwrite(str(folder / name), text_line(text))
+    listing = tmp_path / 'lines.txt'
+    listing.write_text(''.join(f'{name} {text}\n' for name, text in LINES.items()), encoding='utf8')
+    return str(listing), str(folder)
+
+
+def test_a_ctc_model_passes(tmp_path, capsys):
+    ok, out = run(tiny_models.write_ctc(str(tmp_path / 'ctc')), capsys)
+    assert ok, out
+    assert 'FAIL' not in out and 'WARN' not in out
+    assert 'model(x) returns [lines, 7, width / 4]' in out
+    assert out.rstrip().endswith('OK: pero-ocr can run this model')
+
+
+def test_a_transformer_passes(tmp_path, capsys):
+    ok, out = run(tiny_models.write_transformer(str(tmp_path / 'tr')), capsys, method='transformer')
+    assert ok, out
+    assert 'FAIL' not in out and 'WARN' not in out
+    assert 'encode, adapt and decode_step return [lines, 8]' in out
+
+
+def test_cer_on_line_images(tmp_path, capsys, lines):
+    listing, folder = lines
+    ok, out = run(tiny_models.write_ctc(str(tmp_path / 'ctc')), capsys, lines_path=listing, images_dir=folder)
+    assert ok, out
+    assert 'every line reads the same alone and in a batch' in out
+    assert 'CER 0.00 % on 3 lines (12 characters)' in out
+
+
+def test_cer_above_the_limit_fails(tmp_path, capsys, lines):
+    listing, folder = lines
+    with open(listing, 'a', encoding='utf8') as f:
+        f.write('l3.png ab\n')  # the image shows "cd": 2 errors
+    ok, out = run(tiny_models.write_ctc(str(tmp_path / 'ctc')), capsys, lines_path=listing, images_dir=folder,
+                  max_cer=5.0)
+    assert not ok
+    assert 'CER 14.29 % on 4 lines (14 characters), above --max-cer 5.0 %' in out
+    assert "read  'cd'" in out and "text  'ab'" in out
+
+
+def test_line_images_of_another_height_fail(tmp_path, capsys, lines):
+    listing, folder = lines
+    cv2.imwrite(os.path.join(folder, 'l1.png'), text_line('bad cab', height=32))
+    ok, out = run(tiny_models.write_ctc(str(tmp_path / 'ctc')), capsys, lines_path=listing, images_dir=folder)
+    assert not ok
+    assert 'l1.png is 32 px high, the model reads 40 px' in out
+
+
+def test_missing_cpu_file_fails(tmp_path, capsys):
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    os.remove(os.path.join(tmp_path, 'ctc', 'model.pt.cpu'))
+    ok, out = run(json_path, capsys)
+    assert not ok
+    assert 'the model file model.pt.cpu is missing' in out
+
+
+def test_more_characters_than_the_model_outputs_fails(tmp_path, capsys):
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    edit_json(json_path, characters=tiny_models.CHARACTERS + ['e'])
+    ok, out = run(json_path, capsys)
+    assert not ok
+    assert 'pero-ocr needs (2, 8, 48)' in out
+
+
+def test_other_subsampling_than_4_fails(tmp_path, capsys):
+    ok, out = run(tiny_models.write_ctc(str(tmp_path / 'ctc'), subsampling=8), capsys)
+    assert not ok
+    assert 'returns (2, 7, 24), pero-ocr needs (2, 7, 48)' in out
+
+
+def test_transformer_with_too_few_outputs_fails(tmp_path, capsys):
+    json_path = tiny_models.write_transformer(str(tmp_path / 'tr'))
+    edit_json(json_path, characters=tiny_models.CHARACTERS + ['e'])
+    ok, out = run(json_path, capsys, method='transformer')
+    assert not ok
+    assert 'decode_step returns (2, 8), pero-ocr needs (2, 9)' in out
+
+
+def test_the_ctc_blank_among_the_characters_fails(tmp_path, capsys):
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    edit_json(json_path, characters=tiny_models.CHARACTERS[:-1] + ['​'])
+    ok, out = run(json_path, capsys)
+    assert not ok
+    assert 'characters contain U+200B' in out
+
+
+def test_missing_key_fails_before_loading(tmp_path, capsys):
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    edit_json(json_path, line_px_height=None)
+    ok, out = run(json_path, capsys)
+    assert not ok
+    assert 'json: missing line_px_height' in out
+    assert 'loaded' not in out
+
+
+def test_unknown_key_warns(tmp_path, capsys):
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    edit_json(json_path, line_px_heigth=40)
+    ok, out = run(json_path, capsys)
+    assert ok
+    assert 'WARN  json: keys pero-ocr does not read: line_px_heigth' in out
+
+
+def test_exported_as_a_string_warns(tmp_path, capsys):
+    json_path = tiny_models.write_transformer(str(tmp_path / 'tr'))
+    edit_json(json_path, exported='true')
+    ok, out = run(json_path, capsys, method='transformer')
+    assert ok
+    assert "WARN  json: exported is the string 'true'" in out
+
+
+def test_command_line_exit_codes(tmp_path):
+    good = tiny_models.write_ctc(str(tmp_path / 'good'))
+    bad = tiny_models.write_ctc(str(tmp_path / 'bad'), subsampling=8)
+    env = dict(os.environ, PYTHONPATH=REPO_DIR)
+    for json_path, code in ((good, 0), (bad, 1)):
+        result = subprocess.run([sys.executable, SCRIPT, json_path, '--device', 'cpu'], capture_output=True,
+                                text=True, env=env)
+        assert result.returncode == code, result.stdout + result.stderr

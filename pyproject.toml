@@ -70,6 +70,7 @@ include-package-data = false
 "pero_ocr.user_scripts" = "user_scripts"
 
 [project.scripts]
+check-ocr-model = "pero_ocr.user_scripts.check_ocr_model:main"
 compare-page-xml-texts = "pero_ocr.user_scripts.compare_page_xml_texts:main"
 merge-ocr-results = "pero_ocr.user_scripts.merge_ocr_results:main"
 parse-folder = "pero_ocr.user_scripts.parse_folder:main"

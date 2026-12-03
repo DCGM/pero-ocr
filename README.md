@@ -19,7 +19,7 @@ pip install --no-deps .
 To use pero-ocr as a dependency of another project (Python 3.10 or newer), install it with `pip install .`, which takes the version ranges in `pyproject.toml`. Which install to choose and what has been tested: [`docs/dependencies.md`](docs/dependencies.md).
 
 ## Available models
-General layout analysis (printed and handwritten) with european printed OCR specialized to czech newspapers can be [downloaded here](https://nextcloud.fit.vutbr.cz/s/NtAbHTNkZFpapdJ). The OCR engine is suitable for most european printed documents. It is specialized for low-quality czech newspapers digitized from microfilms, but it provides very good results for almost all types of printed documents in most languages. If you are interested in processing printed fraktur fonts, handwritten documents or medieval manuscripts, feel free to contact the authors. The newest OCR engines are available at [pero-ocr.fit.vutbr.cz](https://pero-ocr.fit.vutbr.cz). OCR engines are available also through API running at [pero-ocr.fit.vutbr.cz/api](https://pero-ocr.fit.vutbr.cz/api), [github repository](https://github.com/DCGM/pero-ocr-api).
+General layout analysis (printed and handwritten) with european printed OCR specialized to czech newspapers can be [downloaded here](https://nextcloud.fit.vutbr.cz/s/NtAbHTNkZFpapdJ). The OCR engine is suitable for most european printed documents. It is specialized for low-quality czech newspapers digitized from microfilms, but it provides very good results for almost all types of printed documents in most languages. To train your own OCR model and run it with pero-ocr, see [`docs/models.md`](docs/models.md). If you are interested in processing printed fraktur fonts, handwritten documents or medieval manuscripts, feel free to contact the authors. The newest OCR engines are available at [pero-ocr.fit.vutbr.cz](https://pero-ocr.fit.vutbr.cz). OCR engines are available also through API running at [pero-ocr.fit.vutbr.cz/api](https://pero-ocr.fit.vutbr.cz/api), [github repository](https://github.com/DCGM/pero-ocr-api).
 
 ## Command line application
 A command line application is `user_scripts/parse_folder.py`, installed as the command `parse-folder`. It is able to process images in a directory using an OCR engine. It can render detected lines in an image and provide document content in Page XML and ALTO XML formats. Additionally, it is able to crop all text lines as rectangular regions of normalized size and save them into separate image files.
@@ -96,6 +96,7 @@ for region in page_layout.regions:
 ## Documentation
 - [`docs/architecture.md`](docs/architecture.md): how pero-ocr works, from the main point to how to extend it.
 - [`CHANGELOG.md`](CHANGELOG.md): what changed in each release.
+- [`docs/models.md`](docs/models.md): training your own OCR model for pero-ocr, and checking that pero-ocr can run it.
 - [`docs/input-and-output.md`](docs/input-and-output.md): what pero-ocr reads and writes: page images, PAGE XML, ALTO, logits, line images.
 - [`pero_ocr/README.md`](pero_ocr/README.md): every option of an engine's `config.ini` and of an OCR model's json.
 - [`docs/`](docs/README.md): the other documents: testing, dependencies, the benchmark, the contributing rules.

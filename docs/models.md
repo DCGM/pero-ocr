@@ -1,0 +1,271 @@
+# Your own OCR model
+
+For whoever trains an OCR model and wants pero-ocr to run it: what the model gets as input, how pero-ocr calls it and
+reads its output, how to export and describe it, and how to check that pero-ocr can run it. pero-ocr is the inference
+package only; it has no training code, and any framework can train the model as long as the result follows this
+page.
+
+The page covers the OCR models, CTC and transformer. Layout models and language models will follow (#138); until then
+their interface is in `docs/architecture.md`, "The networks: what a model must provide".
+
+## What a model is
+
+An OCR model is three things:
+
+- **The network**, exported to TorchScript: one file for the GPU and one for the CPU ("Exporting", below).
+- **Its json**, which names the file and says what the network was trained on: the crop height and the characters
+  ("The json", below).
+- **The engine configuration** (`config.ini`) that runs it: a layout model finds the lines, `[LINE_CROPPER]` cuts them
+  out, `[OCR]` names the json ("Running it", below).
+
+pero-ocr has two OCR engines, and a model is written for one of them:
+
+- **CTC** (the default): the network reads the whole line at once and gives, for every position along the line, a
+  score for each character and for a blank. pero-ocr takes the best character at every position, merges repeats and
+  drops the blanks. Because every output belongs to a place in the line, pero-ocr can place the words of ALTO
+  exactly and rescore the line with a language model.
+- **Transformer** (`[OCR] METHOD = pytorch_ocr-transformer`): an encoder reads the line, a decoder then writes the text
+  one character at a time. Its outputs belong to the decoding steps, not to places in the line, so ALTO word positions
+  are only estimated (#103) and the language model decoder cannot use them.
+
+The same model must get the same input at inference as it got in training. Most models that load and still read
+badly break this, so the input comes first.
+
+## The input: line crops
+
+pero-ocr never gives the network the page. The line cropper (`[LINE_CROPPER]`, `EngineLineCropper` in
+`pero_ocr/core/crop_engine.py`) cuts every text line out of the page as a straight strip, and the OCR engine reads the
+strips.
+
+### How a line is cropped
+
+A line on the page is its **baseline** (a polyline under the text) and its **heights**: how far the text reaches above
+and below the baseline, in pixels. Both come from the layout model, or from the PAGE XML pero-ocr reads
+(`docs/input-and-output.md`).
+
+- The crop follows the baseline: the curve fitted through its points (`INTERP`: the order of a fitted polynomial, or 0
+  for a cubic interpolation through the points) is straightened, so curved and tilted lines become straight strips.
+- **Vertically**, the band from `heights[0] × LINE_SCALE` above the baseline to `heights[1] × LINE_SCALE` below it is
+  scaled to exactly `LINE_HEIGHT` pixels. `LINE_SCALE` above 1 takes more of the surroundings in; the baseline lies
+  about `LINE_HEIGHT × heights[0] / (heights[0] + heights[1])` from the top.
+- **Horizontally**, the line is sampled at the same scale as vertically, so the proportions of the letters stay as on
+  the page; the width of the crop follows from the length of the baseline. The crop starts and ends exactly at the
+  ends of the baseline, without a margin.
+- What lies outside the page is black.
+- The crop is an 8-bit image with three channels in OpenCV's order, **BGR**, also for a grayscale page.
+
+So the crop height is fixed by the model (`line_px_height` in the json, and `LINE_HEIGHT` must be the same), while
+`LINE_SCALE` and `INTERP` decide what the model sees in it: they belong to the model as much as the weights do, and
+changing them changes what the model reads.
+
+### What the engine does with the crops
+
+- The crops are sorted by width and read in batches of up to 32 lines.
+- Every crop of a batch is put 32 px from the left edge of a black canvas. The canvas is as wide as the widest crop of
+  the batch, rounded up to a multiple of 32, plus 32 px on each side; everything around the crop is black (0).
+  The network therefore sees a black margin of 32 px on the left and a black margin of 32 px or more on the right,
+  which depends on the other lines of the batch.
+- The values are divided by 255: the network gets floats from 0 to 1.
+- CTC: a batch wider than 3840 px is cut to 3840 px (the engine prints a warning), so the end of a very long line is
+  lost.
+- Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle. Lines
+  wider than `max_line_width` (json) are split into parts of that width, overlapping by a quarter of it, the parts are
+  read separately and their texts are joined where they overlap best.
+
+A model that reads a line differently depending on the black margin on its right reads it differently depending on the
+other lines of the page. Train with a black margin of varying width on the right (and 32 px on the left), so the
+margin does not matter; `check-ocr-model` shows whether it does ("Checking a model", below).
+
+### Making training data
+
+The surest way to get crops exactly as pero-ocr makes them is to let pero-ocr make them. From page images with PAGE XML
+that holds the lines and their text (from pero-ocr, or from another tool):
+
+```ini
+# crop.ini: only the line cropper, with the settings of your model
+[PAGE_PARSER]
+RUN_LAYOUT_PARSER = no
+RUN_LINE_CROPPER = yes
+RUN_OCR = no
+RUN_DECODER = no
+
+[LINE_CROPPER]
+INTERP = 2
+LINE_SCALE = 1.0
+LINE_HEIGHT = 40
+```
+
+```
+parse-folder -c crop.ini -i images/ -x page_xml/ --output-line-path lines/ --output-transcriptions-file-path lines.txt
+```
+
+`lines/` then holds every line crop as `<page>-<line id>.jpg`, and `lines.txt` one row `<page>-<line id>.jpg <text>`
+for every line with text. With a path containing `lmdb`, the crops of the lines with text go into an LMDB database
+instead (`docs/input-and-output.md`, "Other outputs"). From Python, `EngineLineCropper(line_height=..., poly=...,
+scale=...).crop(image, baseline, heights)` crops one line.
+
+- **Heights from the same source as at inference.** pero-ocr's layout model gives every line its heights; lines drawn
+  by hand or by another tool get heights estimated from their polygon, which can differ systematically.
+  A model trained on one kind of heights reads the other kind worse. If the model will run after pero-ocr's layout
+  model, take the lines of the training pages from it too, and put the text into them.
+- **Augmentation** (noise, blur, small changes of the scale) is up to the training, as long as the crops keep the
+  geometry above: the height, the baseline position, the proportions, the black margins.
+
+## The output: characters and logits
+
+The `characters` of the json are the model's output classes in order: output `i` is `characters[i]`. Usually every
+entry is one character; an entry can be a longer string, which is then written as a whole. The text is whatever the
+model was trained to write: pero-ocr does not normalise it, so the Unicode form of the training texts (composed, NFC,
+or decomposed, NFKD) is the form of the output. The optional `output_substitution_table` of the json maps the text
+afterwards (`pero_ocr/README.md`).
+
+- No entry may be U+200B (zero-width space): pero-ocr uses it for the CTC blank, and the decoder rejects a model that
+  has it among its characters.
+- The network returns **logits**: raw scores, before any softmax. pero-ocr turns them into probabilities itself
+  (softmax), for the line confidence and the decoder. Returning log-probabilities works the same, with one catch: the
+  logits are stored sparse, values whose probability is below 1e-4 are dropped, and a value of exactly 0.0 counts as
+  dropped and is read back as -80. A log-probability of a certain character is exactly 0.0, so return the raw
+  scores.
+- The line confidence is computed from the logits (`pero_ocr/core/confidence_estimation.py`), so a model whose scores
+  are well calibrated gives useful confidences.
+
+## A CTC model
+
+pero-ocr calls the network as `model(x)`, or as `model(x, embed_ids)` when the json has an `embed_id`.
+
+| | |
+|---|---|
+| `x` | `float32`, `[lines, 3, line_px_height, width]`, BGR from 0 to 1; `width` is a multiple of 32, the crops padded as above |
+| `embed_ids` | `int64`, `[lines]`: the same embedding index for every line (the json's `embed_id`) |
+| returns | logits, `[lines, len(characters) + 1, width / 4]`; the last class is the blank |
+
+- **Four pixels per output position.** Position `t` covers the columns `4t` to `4t + 3` of `x`, the padding included.
+  pero-ocr relies on this to place ALTO words and to cut the padding off the stored logits; a network with another
+  subsampling reads text, but every word position is wrong (#110). Make the network's horizontal subsampling exactly 4
+  and its output length exactly `width / 4`.
+- **The blank is the last class**, after all characters.
+- **The input is always `float32`**, also on the GPU: a network exported in half precision must convert it itself.
+- **Embeddings** (optional): a network trained on many writers or collections can learn an embedding per source,
+  chosen by `embed_ids`. `embed_id` in the json is the index to use for every line; `"mean"` takes the last
+  embedding of the network's `embeddings_layer` (an `nn.Embedding`), so a network that offers it keeps a general
+  embedding there. `select-embed-id` is meant to choose the index that reads a document best (broken at the moment,
+  #96).
+
+## A transformer model
+
+The json has `"exported": true`, and the TorchScript module has three exported methods (`@torch.jit.export`), which
+pero-ocr calls in this order:
+
+| call | input | returns |
+|---|---|---|
+| `encode(x)` | `x`: `[lines, 3, line_px_height, width]`, BGR from 0 to 1, `width` at least 1088, in the dtype of the module's first parameter or buffer (so a half-precision export gets half-precision input) | the encoded lines, any tensor |
+| `adapt(encoded)` | what `encode` returned | what `decode_step` takes; `[positions, lines, features]` for beam search (`BEAM_SIZE` above 1 repeats it along the second axis) |
+| `decode_step(encoded, prefix)` | `prefix`: `int64`, `[lines, steps]`, the symbols so far | logits of the next symbol, `[lines, len(characters) + 2]` |
+
+The output classes after the characters:
+
+- `len(characters)`: the **sentence boundary**. Every prefix starts with it, and a line ends when the model writes it.
+- `len(characters) + 1`: an **ignored symbol**, dropped from the text.
+
+pero-ocr writes the best symbol at every step (or keeps several hypotheses with `BEAM_SIZE`). It stops when every
+line of the batch has ended, or after 210 steps: the text of one line, or of one part of a split line, is cut after 210
+characters, so set `max_line_width` so that a part never holds more. A part is also what the model should have been
+trained on: lines up to `max_line_width` pixels wide.
+
+The module must have at least one parameter or buffer, from which pero-ocr takes the dtype.
+
+Without `"exported": true`, the checkpoint is a state dict of pero-ocr's own transformer
+(`pero_ocr/ocr_engine/transformer.py`), built from the description in `net_name`; an exported module is the
+recommended way.
+
+## Exporting
+
+- **TorchScript.** Export with `torch.jit.script(model.eval())` and `.save(path)`. Scripting keeps the control flow
+  and works for any width; tracing (`torch.jit.trace`) records one run and can fix shapes or branches of it, so use it
+  only for a network without control flow that depends on the input, and check the result at several widths.
+  Export in `eval()` mode, so that dropout and batch normalisation behave as at inference.
+- **Two files.** On the GPU, pero-ocr loads the `checkpoint` of the json; on the CPU, the same name with `.cpu`
+  appended (`model.pt.cpu`). A network without device-specific code exports once, and the `.cpu` file is a copy; a
+  half-precision export for the GPU needs a `float32` export for the CPU. Without the `.cpu` file the model cannot
+  run on the CPU (#135).
+- **The torch version.** A TorchScript file loads in the torch that exported it and in newer ones, not in older ones.
+  pero-ocr accepts torch 2.4 and newer (`pyproject.toml`), and the legacy release 0.8.0 runs torch 2.4.1
+  (`docs/dependencies.md`), so export with torch 2.4.1 for a model that every supported pero-ocr can run. torch has
+  deprecated TorchScript; pero-ocr will move away from it (#107), and this page will say how.
+- **No state between calls.** The text of a line must depend only on that line: the network keeps nothing from one
+  call to the next, and the padding does not change what it reads ("What the engine does with the crops", above).
+
+`test/tiny_models.py` has the smallest working examples: `TinyCTC` and `TinyTransformer` follow this interface in a
+few lines (with no learned weights), and `write_ctc()` and `write_transformer()` export them with their json.
+
+## The json
+
+```json
+{
+  "checkpoint": "./model.pt",
+  "characters": [" ", "a", "b", "c"],
+  "line_px_height": 40,
+  "line_vertical_scale": 1.0,
+  "net_name": "my_ctc_model"
+}
+```
+
+- `checkpoint`: the GPU file, relative to the json's folder; the CPU file is the same name with `.cpu`.
+- `characters`, `line_px_height`: as above. `line_vertical_scale` must be there but is not used; `net_name` must be
+  there and is only a name for an exported model.
+- A transformer adds `"exported": true` (a JSON boolean: a string such as `"false"` counts as true) and usually
+  `max_line_width`; a CTC model with embeddings adds `embed_id`.
+
+Every key, with its default: `pero_ocr/README.md`, "The OCR model's json".
+
+## Running it
+
+The model runs in an engine configuration with a layout model, for example the layout model of an engine that can be
+downloaded (top `README.md`, "Available models") with the OCR sections replaced:
+
+```ini
+[LINE_CROPPER]
+INTERP = 2
+LINE_SCALE = 1.0
+# the model's line_px_height
+LINE_HEIGHT = 40
+
+[OCR]
+OCR_JSON = my_model/ocr_engine.json
+# for a transformer:
+# METHOD = pytorch_ocr-transformer
+```
+
+```
+parse-folder -c config.ini -i images/ --output-xml-path page_xml/
+```
+
+How an engine configuration is built: `docs/architecture.md`, "The pipeline"; every option:
+`pero_ocr/README.md`.
+
+## Checking a model
+
+`check-ocr-model` (`user_scripts/check_ocr_model.py`) tells whether pero-ocr can run a model, before it is put into an
+engine:
+
+```
+check-ocr-model my_model/ocr_engine.json [--method transformer]
+check-ocr-model my_model/ocr_engine.json --lines lines.txt --line-images lines/ --max-cer 2
+```
+
+It prints one line per check, `PASS`, `WARN` or `FAIL`, and exits with 1 if a check fails:
+
+- **The json**: the required keys, the characters (no U+200B, no duplicates), the values; keys pero-ocr does not
+  read, which are usually typos.
+- **The files**: the GPU file and the `.cpu` file exist and load, on the CPU and, if there is one, on the GPU, through
+  the same code as in an engine.
+- **The network**: CTC, the shape of `model(x)` (characters + 1 classes, four pixels per position) at several widths;
+  transformer, `encode`, `adapt` and `decode_step` and the shape of their result; the values are finite.
+- **The engine** runs on crops of several widths, alone and in batches.
+- **With line images** (`--lines`, in the format `parse-folder` writes, see "Making training data"): the CER of the
+  model on them and the worst lines; whether every line reads the same alone as in a batch (otherwise the model
+  depends on the padding); whether the CPU and the GPU read the lines the same. `--max-cer` makes a CER above it a
+  failure.
+
+Line images for the check are made the same way as training data, from pages the model was not trained on. Its
+options: `pero_ocr/README.md`, "`check-ocr-model`".

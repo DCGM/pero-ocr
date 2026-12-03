@@ -35,6 +35,7 @@ Every fact is written in one place; everywhere else links to it.
 | document | for whom |
 |---|---|
 | [`architecture.md`](architecture.md) | whoever wants to understand pero-ocr, use it from code, or extend it: the main point, the pipeline, the page object, the stages, the output formats, how to add an engine or a format |
+| [`models.md`](models.md) | whoever trains an OCR model for pero-ocr: the line crops it reads, how pero-ocr calls it, exporting it, its json, checking it with `check-ocr-model` |
 | [`input-and-output.md`](input-and-output.md) | whoever gives pages to pero-ocr or uses what it writes: page images, PAGE XML, ALTO, logits, line images, rendered pages; what is read and what is written |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | whoever changes pero-ocr: the rules every change follows; the maintainers: the GPU tier, merging, releases |
 | [`testing.md`](testing.md) | whoever changes pero-ocr or its tests: the CPU suite and its tiers, tiny models, consistency checks, known bugs |

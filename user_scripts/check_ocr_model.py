@@ -1,0 +1,347 @@
+#!/usr/bin/env python3
+"""Checks whether pero-ocr can run an OCR model: the model's json, the model files, what the network returns, and the
+engine on test crops; given line images with their texts, also how well the model reads them. What a model must
+provide is in docs/models.md.
+
+    check-ocr-model path/to/ocr_engine.json [--method transformer] [--lines lines.txt [--line-images DIR]]
+
+Prints one line per check (PASS, WARN, FAIL) and exits with 1 if any check fails."""
+import argparse
+import json
+import os
+import sys
+
+import cv2
+import Levenshtein
+import numpy as np
+import torch
+
+from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
+from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
+
+REQUIRED_KEYS = ('checkpoint', 'characters', 'line_px_height', 'line_vertical_scale', 'net_name')
+OPTIONAL_KEYS = ('exported', 'embed_id', 'embed_num', 'max_line_width', 'output_substitution_table')
+CTC_BLANK = '​'  # pero-ocr's name of the CTC blank: a character of the model must not be it
+CTC_SUBSAMPLING = 4  # input pixels per output position, assumed for every CTC network (#110)
+TRANSFORMER_MIN_WIDTH = 1088  # the transformer engine pads narrower batches to this width
+TEST_WIDTHS = (24, 200, 700, 1500)  # widths of the generated test crops, in pixels
+WORST_LINES = 5
+
+
+class Report:
+    def __init__(self):
+        self.failed = False
+
+    def line(self, status, message):
+        if status == 'FAIL':
+            self.failed = True
+        print(f'{status:4}  {message}', flush=True)
+
+    def ok(self, message):
+        self.line('PASS', message)
+
+    def warn(self, message):
+        self.line('WARN', message)
+
+    def fail(self, message):
+        self.line('FAIL', message)
+
+    def info(self, message):
+        self.line('', message)
+
+
+def check_json(json_path, method, report):
+    """The json's keys and values; returns the json, or None if the model cannot be loaded from it."""
+    try:
+        with open(json_path, encoding='utf8') as f:
+            config = json.load(f)
+    except (OSError, ValueError) as e:
+        report.fail(f'json: cannot read {json_path}: {e}')
+        return None
+
+    usable = True
+    missing = [key for key in REQUIRED_KEYS if key not in config]
+    if missing:
+        report.fail(f'json: missing {", ".join(missing)}')
+        usable = False
+    unknown = [key for key in config if key not in REQUIRED_KEYS + OPTIONAL_KEYS]
+    if unknown:
+        report.warn(f'json: keys pero-ocr does not read: {", ".join(unknown)}')
+
+    characters = config.get('characters')
+    if characters is not None:
+        if not isinstance(characters, list) or not characters or \
+                not all(isinstance(c, str) and c for c in characters):
+            report.fail('json: characters must be a non-empty list of non-empty strings')
+            usable = False
+        else:
+            duplicates = sorted({c for c in characters if characters.count(c) > 1})
+            if duplicates:
+                report.warn(f'json: characters listed more than once: {duplicates!r}')
+            if CTC_BLANK in characters:
+                report.fail(f'json: characters contain U+200B, which pero-ocr uses for the CTC blank (the decoder '
+                            f'rejects such a model)')
+            report.ok(f'json: {len(characters)} characters')
+
+    height = config.get('line_px_height')
+    if height is not None and not (isinstance(height, int) and height > 0):
+        report.fail(f'json: line_px_height must be a positive integer, not {height!r}')
+        usable = False
+
+    if 'embed_id' in config:
+        embed_id = config['embed_id']
+        if method != 'ctc':
+            report.warn('json: embed_id is read only by the CTC engine')
+        elif embed_id != 'mean' and not (isinstance(embed_id, int) and embed_id >= 0):
+            report.fail(f'json: embed_id must be an index or "mean", not {embed_id!r}')
+            usable = False
+
+    if method == 'transformer':
+        if not config.get('exported'):
+            report.warn('json: not "exported": true, so the checkpoint is a state dict of pero-ocr\'s own transformer '
+                        'built from net_name; the network checks are skipped')
+        if 'max_line_width' in config and not (isinstance(config['max_line_width'], int)
+                                               and config['max_line_width'] > 0):
+            report.fail(f'json: max_line_width must be a positive integer, not {config["max_line_width"]!r}')
+            usable = False
+    if isinstance(config.get('exported'), str):
+        report.warn(f'json: exported is the string {config["exported"]!r}; any non-empty string counts as true, '
+                    f'"false" too: write true or false')
+    return config if usable else None
+
+
+def model_file(json_path, config, device):
+    checkpoint = config['checkpoint']
+    if not os.path.isabs(checkpoint):
+        checkpoint = os.path.realpath(os.path.join(os.path.dirname(json_path), checkpoint))
+    return checkpoint + '.cpu' if device.type == 'cpu' else checkpoint
+
+
+def load_engine(json_path, method, device, report):
+    engine_class = TransformerEngineLineOCR if method == 'transformer' else PytorchEngineLineOCR
+    try:
+        return engine_class(json_path, device)
+    except Exception as e:
+        report.fail(f'{device}: the engine cannot load the model: {type(e).__name__}: {e}')
+        return None
+
+
+def check_ctc_network(engine, config, device, report):
+    n_outputs = len(config['characters']) + 1
+    height = config['line_px_height']
+    for width in (128 + 64, 640 + 64):  # as the engine pads: a multiple of 32, plus 32 px on each side
+        x = torch.rand(2, 3, height, width, device=device)
+        try:
+            with torch.no_grad():
+                if engine.embed_id is not None:
+                    logits = engine.model(x, torch.full((2,), engine.embed_id, dtype=torch.long, device=device))
+                else:
+                    logits = engine.model(x)
+        except Exception as e:
+            report.fail(f'{device}: model(x) fails on [2, 3, {height}, {width}]: {type(e).__name__}: {e}')
+            return
+        expected = (2, n_outputs, width // CTC_SUBSAMPLING)
+        if not isinstance(logits, torch.Tensor) or tuple(logits.shape) != expected:
+            shape = tuple(logits.shape) if isinstance(logits, torch.Tensor) else type(logits).__name__
+            report.fail(f'{device}: model(x) on [2, 3, {height}, {width}] returns {shape}, pero-ocr needs {expected}: '
+                        f'[lines, characters + 1 (the blank, last), width / {CTC_SUBSAMPLING}]')
+            return
+        if not torch.isfinite(logits).all():
+            report.fail(f'{device}: model(x) returns values that are not finite')
+            return
+    report.ok(f'{device}: model(x) returns [lines, {n_outputs}, width / {CTC_SUBSAMPLING}]')
+
+
+def check_transformer_network(engine, config, device, report):
+    if not engine.exported:
+        return
+    n_outputs = len(config['characters']) + 2
+    height = config['line_px_height']
+    state = engine.net.state_dict()
+    if not state:
+        report.fail(f'{device}: the model has no parameters or buffers; the engine takes the input dtype from the '
+                    f'first of them')
+        return
+    dtype = next(iter(state.values())).dtype
+    x = torch.rand(2, 3, height, TRANSFORMER_MIN_WIDTH, device=device).to(dtype)
+    prefix = torch.full((2, 1), len(config['characters']), dtype=torch.long, device=device)
+    try:
+        with torch.no_grad():
+            encoded = engine.net.adapt(engine.net.encode(x))
+            logits = engine.net.decode_step(encoded, prefix)
+    except Exception as e:
+        report.fail(f'{device}: encode, adapt or decode_step fails on [2, 3, {height}, {TRANSFORMER_MIN_WIDTH}] '
+                    f'({dtype}): {type(e).__name__}: {e}')
+        return
+    if not isinstance(logits, torch.Tensor) or tuple(logits.shape) != (2, n_outputs):
+        shape = tuple(logits.shape) if isinstance(logits, torch.Tensor) else type(logits).__name__
+        report.fail(f'{device}: decode_step returns {shape}, pero-ocr needs (2, {n_outputs}): [lines, characters + 2 '
+                    f'(the sentence boundary, an ignored symbol)]')
+        return
+    if not torch.isfinite(logits.float()).all():
+        report.fail(f'{device}: decode_step returns values that are not finite')
+        return
+    report.ok(f'{device}: encode, adapt and decode_step return [lines, {n_outputs}] ({dtype})')
+    if not (isinstance(encoded, torch.Tensor) and encoded.dim() == 3 and encoded.shape[1] == 2):
+        report.warn(f'{device}: adapt() does not return [positions, lines, features]; BEAM_SIZE > 1 repeats it '
+                    f'along the second axis and will not work')
+
+
+def test_crops(height):
+    """Light, noisy crops like an empty strip of paper, of several widths."""
+    rng = np.random.default_rng(0)
+    return [rng.integers(200, 256, size=(height, width, 3), dtype=np.uint8) for width in TEST_WIDTHS]
+
+
+def check_engine(engine, crops, device, report):
+    """The engine runs on crops of several widths, in a batch and one by one."""
+    try:
+        engine.process_lines(crops)
+        for crop in crops:
+            engine.process_lines([crop])
+    except Exception as e:
+        report.fail(f'{device}: the engine fails on test crops: {type(e).__name__}: {e}')
+        return False
+    report.ok(f'{device}: the engine runs on crops {", ".join(map(str, TEST_WIDTHS))} px wide')
+    return True
+
+
+def read_lines(lines_path, images_dir, height, report):
+    """The line images and texts listed in lines_path (`<image> <text>` per line, as parse-folder writes them)."""
+    images, texts, names = [], [], []
+    with open(lines_path, encoding='utf8') as f:
+        for number, row in enumerate(f, start=1):
+            row = row.rstrip('\n')
+            if not row.strip():
+                continue
+            name, _, text = row.partition(' ')
+            img = cv2.imread(os.path.join(images_dir, name), cv2.IMREAD_COLOR)
+            if img is None:
+                report.fail(f'lines: cannot read the image {name} (line {number} of {lines_path})')
+                continue
+            if img.shape[0] != height:
+                report.fail(f'lines: {name} is {img.shape[0]} px high, the model reads {height} px')
+                continue
+            images.append(img)
+            texts.append(text)
+            names.append(name)
+    return images, texts, names
+
+
+def check_lines(engine, images, truths, names, device, max_cer, report):
+    """The CER on the lines, and whether each line reads the same alone as in the batches pero-ocr makes; returns the
+    texts."""
+    try:
+        texts, _, _ = engine.process_lines(images)
+        alone = [engine.process_lines([image])[0][0] for image in images]
+    except Exception as e:
+        report.fail(f'{device}: the engine fails on the lines: {type(e).__name__}: {e}')
+        return None
+    differ = sum(a != b for a, b in zip(texts, alone))
+    if differ:
+        report.warn(f'{device}: {differ} of {len(images)} lines read differently alone than in a batch: the text '
+                    f'depends on the padding to the longest line of the batch, so on the other lines of the page')
+    else:
+        report.ok(f'{device}: every line reads the same alone and in a batch')
+    if engine.output_substitution is not None:
+        texts = [engine.output_substitution(text) or text for text in texts]
+    errors = [Levenshtein.distance(text, truth) for text, truth in zip(texts, truths)]
+    n_chars = sum(len(truth) for truth in truths)
+    cer = sum(errors) / max(n_chars, 1)
+    message = f'{device}: CER {100 * cer:.2f} % on {len(images)} lines ({n_chars} characters)'
+    if max_cer is not None and 100 * cer > max_cer:
+        report.fail(f'{message}, above --max-cer {max_cer} %')
+    else:
+        report.ok(message)
+    worst = sorted(range(len(texts)), key=lambda i: -errors[i] / max(len(truths[i]), 1))[:WORST_LINES]
+    for i in worst:
+        if errors[i]:
+            report.info(f'  {names[i]}: {errors[i]} errors\n        read  {texts[i]!r}\n        text  {truths[i]!r}')
+    return texts
+
+
+def devices(choice, report):
+    chosen = []
+    if choice in ('all', 'cpu'):
+        chosen.append(torch.device('cpu'))
+    if choice in ('all', 'cuda'):
+        if torch.cuda.is_available():
+            chosen.append(torch.device('cuda'))
+        elif choice == 'cuda':
+            report.fail('cuda: no GPU is available')
+        else:
+            report.warn('cuda: not checked, no GPU is available')
+    return chosen
+
+
+def check(json_path, method='ctc', lines_path=None, images_dir=None, device='all', max_cer=None):
+    """Runs every check; returns True if none failed."""
+    report = Report()
+    config = check_json(json_path, method, report)
+    if config is None:
+        return False
+
+    lines = None
+    if lines_path is not None:
+        lines = read_lines(lines_path, images_dir or os.path.dirname(os.path.abspath(lines_path)),
+                           config['line_px_height'], report)
+        if not lines[0]:
+            report.fail(f'lines: no line images in {lines_path}')
+            lines = None
+
+    crops = test_crops(config['line_px_height'])
+    results = {}
+    for dev in devices(device, report):
+        path = model_file(json_path, config, dev)
+        if not os.path.isfile(path):
+            report.fail(f'{dev}: the model file {os.path.basename(path)} is missing (on the '
+                        f'{"CPU" if dev.type == "cpu" else "GPU"} pero-ocr loads {os.path.basename(path)})')
+            continue
+        engine = load_engine(json_path, method, dev, report)
+        if engine is None:
+            continue
+        report.ok(f'{dev}: loaded {os.path.basename(path)}')
+        if method == 'transformer':
+            check_transformer_network(engine, config, dev, report)
+        else:
+            check_ctc_network(engine, config, dev, report)
+        if check_engine(engine, crops, dev, report) and lines is not None:
+            results[dev.type] = check_lines(engine, *lines, dev, max_cer, report)
+
+    if results.get('cpu') is not None and results.get('cuda') is not None:
+        differ = sum(a != b for a, b in zip(results['cpu'], results['cuda']))
+        if differ:
+            report.warn(f'cpu and cuda read {differ} of {len(results["cpu"])} lines differently')
+        else:
+            report.ok('cpu and cuda read every line the same')
+
+    print('FAILED' if report.failed else 'OK: pero-ocr can run this model', flush=True)
+    return not report.failed
+
+
+def parse_arguments(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0],
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('json', help="the OCR model's json (OCR_JSON in the engine's config.ini)")
+    parser.add_argument('--method', choices=('ctc', 'transformer'), default='ctc',
+                        help="the engine that runs the model: ctc (default) or transformer (in config.ini: [OCR] "
+                             "METHOD = pytorch_ocr-transformer)")
+    parser.add_argument('--lines', help='line images to read: a file with "<image> <text>" per line, as parse-folder '
+                                        'writes with --output-transcriptions-file-path; reports the CER')
+    parser.add_argument('--line-images', help='the folder of the line images (default: the folder of --lines), as '
+                                              'parse-folder writes with --output-line-path')
+    parser.add_argument('--device', choices=('all', 'cpu', 'cuda'), default='all',
+                        help='where to check the model: all (default: the CPU, and the first GPU if there is one), '
+                             'cpu or cuda')
+    parser.add_argument('--max-cer', type=float, help='fail if the CER on --lines is above this (in percent)')
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_arguments(argv)
+    ok = check(args.json, args.method, args.lines, args.line_images, args.device, args.max_cer)
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == '__main__':
+    main()
