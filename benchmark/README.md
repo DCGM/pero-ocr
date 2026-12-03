@@ -281,8 +281,10 @@ page at most warns. A page past `HEAVY_PAGE_LIMITS` gets the verdict `HEAVY` in 
 each limit applies only to a page big enough in what its measure counts (layout lines: 10 base lines; cropper: 20 base
 lines for the crops lost or added, 10 pairs for the visible change; OCR, decoder: 500 characters of the lines both
 output for the text, 20 base lines for the lines lost or added, 250 characters at confidence 0.9 for their change).
-`--expected <unit, stage or glob>` turns a deliberate change's FAIL into EXPECTED. Units held by one side only, a
-changed engine and different environments are reported, not judged. When the two environments differ in numpy 1/2 or
+`--expected <unit, stage or glob>` turns a deliberate change's FAIL into EXPECTED. Every unit both sides hold is
+judged, also when its engine changed (its files or config differ: "engine changed" next to the verdict) or the two
+environments differ (their differences are listed in the report and in `run.json`); units held by one side only are
+listed, not compared. When the two environments differ in numpy 1/2 or
 scipy below/from 1.8, the report and the summary start with a **logits compatibility** warning saying which side
 cannot read which logits. The script exits with 1 when a unit fails.
 

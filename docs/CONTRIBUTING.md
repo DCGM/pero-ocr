@@ -231,7 +231,8 @@ A release is a `develop` commit on which the official tier was run. `main` is fa
 release, the tip of `main`, the tag and the official records are the same commit.
 
 1. **Prepare the release on `develop`** with an ordinary pull request: the version in `pyproject.toml` and its
-   section in `CHANGELOG.md`.
+   section in `CHANGELOG.md`, headed with the planned release date (`## <version> (<date>)`, not "unreleased"): the
+   released commit carries it as it is.
 2. **Freeze `develop`**: from now until step 5, nothing is merged into it.
 3. **Open a pull request from `develop` into `main`** (`gh pr create --base main --head develop`): the review
    and the record of the release.

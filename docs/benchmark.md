@@ -128,7 +128,10 @@ measures is in its module (`benchmark/consistency/layout.py`, `cropper.py`, `ocr
   sides were sure).
 - **A deliberate change is declared**, not tolerated: `--expected` turns its FAIL into EXPECTED, and the pull request
   says why the change is right.
-- **What cannot be judged is reported**: units held by one side only, a changed engine, different environments.
+- **Every unit both record sets hold is judged**, also when its engine changed (its files or config differ) or the
+  two environments differ: both are noted next to the verdicts, so that a difference can be traced to them. Comparing
+  two environments of the same commit is how a change of libraries is evaluated. Units held by one side only are
+  listed, not compared.
 - **Two different engines are not judged**: the tolerances are the noise of one engine, not what two networks may
   differ by. Their comparison shows where they differ; whether the new one is better is its CER on the references, and
   for a layout, which has no references, a person's judgement.

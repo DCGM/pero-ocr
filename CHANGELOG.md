@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 (unreleased)
+## 0.8.0 (2026-12-03)
 
 The last release for Python 3.8 to 3.10: `develop` as it was after the test suite and the documentation, released
 before the bug fixes and branch merges of issue #96. The next release moves to Python 3.12 (#97).

@@ -73,8 +73,9 @@ the total can dilute it) is HEAVY in pages.tsv. A unit's verdict is that of its 
 pages show where it differs, without changing it (on a few pages one noisy line is several per cent). A unit matching
 --expected (a unit
 name, a stage, or a glob over <STAGE>/<unit>) that fails is EXPECTED instead: a deliberate change, still listed, not a
-failure. Units held by one side only, a changed engine (its files or config differ) and different environments are
-reported, not judged.
+failure. Every unit both sides hold is judged, also when its engine changed (its files or config differ: noted next
+to the verdict) or the two environments differ (their differences are written next to the verdicts); units held by one
+side only are listed, not compared.
 
 Logits compatibility, a strong warning at the top of the report and the summary (judged from the modules the logits
 pickles name and the numpy and scipy of both environments): logits written under numpy 2 (or scipy >= 1.8) cannot be
