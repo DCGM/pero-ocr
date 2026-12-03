@@ -146,7 +146,9 @@ small batch at every beam step, so a GPU serves only a few decoders at full spee
 `--decoder-gpus` gives the decoders other GPUs. A unit process sees only its GPU: the values are `CUDA_VISIBLE_DEVICES`
 of the unit processes and replace the one the run is started with, not counted within it. The run's own process sees
 the first of them: its GPU is the one recorded in `environment.json`, and a run on one GPU with `--jobs 1` runs every
-unit in that process, on it.
+unit in that process, on it. `--claim-gpus N` instead of `--gpus` takes N GPUs that nobody runs anything on, with
+safe-gpu (under its machine-wide lock, so other safe-gpu users see them taken until the run ends), and fails when
+fewer are free; `--gpus` runs on the GPUs given, whether others use them or not.
 
 Official and free runs:
 

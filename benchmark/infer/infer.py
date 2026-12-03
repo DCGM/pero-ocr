@@ -286,6 +286,27 @@ def environment():
     return env
 
 
+CLAIMED = []  # the safe-gpu claim of this run (--claim-gpus): its placeholders hold the GPUs while this process lives
+
+
+def claim_gpus(n):
+    """Claim n GPUs that no process uses (safe-gpu, under its machine-wide lock: other safe-gpu users then see them
+    taken) and return their CUDA_VISIBLE_DEVICES values. nvidia-smi's numbering: CUDA's on a machine of one GPU model.
+    """
+    try:
+        from safe_gpu import safe_gpu
+    except ImportError:
+        sys.exit('--claim-gpus needs safe-gpu (pip install safe-gpu)')
+    try:
+        owner = safe_gpu.GPUOwner(nb_gpus=n, logger=logger)
+    except (RuntimeError, ValueError) as e:
+        sys.exit(f'--claim-gpus {n}: {e}')
+    CLAIMED.append(owner)
+    gpus = [str(g) for g in owner.devices_taken]
+    logger.info(f'claimed GPUs {",".join(gpus)} (safe-gpu)')
+    return gpus
+
+
 @functools.lru_cache(maxsize=1)
 def gpu_name():
     """The name of the first GPU this process sees (CUDA_VISIBLE_DEVICES; None without one), read by torch in a child
@@ -782,6 +803,9 @@ def main():
     p.add_argument('--gpus', type=lambda s: s.split(','),
                    help='GPUs to spread the layout and OCR units over, e.g. 0,1,2 (CUDA_VISIBLE_DEVICES of each unit '
                         'process, replacing this process\'s); by default every unit uses the GPU this process sees')
+    p.add_argument('--claim-gpus', type=int, metavar='N',
+                   help='instead of --gpus: claim N GPUs nobody runs anything on (safe-gpu) and run on them, held until '
+                        'the run ends; fails when fewer are free. --gpus runs on the given GPUs, used by others or not')
     p.add_argument('--decoder-gpus', type=lambda s: s.split(','),
                    help='GPUs to spread the decoder units over (default: --gpus)')
     p.add_argument('--crop-workers', type=int, default=3)
@@ -836,13 +860,6 @@ def main():
         sys.exit('--chunk-pages must be at least 1')
     if args.sparse_output is not None and args.sparse_output < 2:
         sys.exit('--sparse-output must be at least 2 (without it, every line)')
-    gpus = list(dict.fromkeys((args.gpus or []) + (args.decoder_gpus or [])))
-    if gpus and not args.exact:
-        # this process sees the first GPU the units run on: the GPU recorded in environment.json, and the one a run
-        # without unit processes (run_inline) uses; --gpus are CUDA_VISIBLE_DEVICES values, not counted within it
-        if os.environ.get('CUDA_VISIBLE_DEVICES') not in (None, gpus[0]):
-            logger.warning(f"--gpus/--decoder-gpus replace CUDA_VISIBLE_DEVICES={os.environ['CUDA_VISIBLE_DEVICES']}")
-        os.environ['CUDA_VISIBLE_DEVICES'] = gpus[0]
     # the run-wide settings, in the modules that use them
     common.CHUNK_PAGES = args.chunk_pages
     common.KEEP_TORCHSCRIPT_FUSER = args.keep_torchscript_fuser
@@ -863,6 +880,20 @@ def main():
     if args.keep_torchscript_fuser and not args.out:
         sys.exit('--keep-torchscript-fuser: only in a free run (--out); official runs are made with the fuser off')
 
+    if args.claim_gpus is not None:
+        if args.gpus:
+            sys.exit('--claim-gpus or --gpus, not both')
+        if args.claim_gpus < 1:
+            sys.exit('--claim-gpus must be at least 1')
+        if not args.exact and not args.list:
+            args.gpus = claim_gpus(args.claim_gpus)
+    gpus = list(dict.fromkeys((args.gpus or []) + (args.decoder_gpus or [])))
+    if gpus and not args.exact:
+        # this process sees the first GPU the units run on: the GPU recorded in environment.json, and the one a run
+        # without unit processes (run_inline) uses; --gpus are CUDA_VISIBLE_DEVICES values, not counted within it
+        if not args.claim_gpus and os.environ.get('CUDA_VISIBLE_DEVICES') not in (None, gpus[0]):
+            logger.warning(f"--gpus/--decoder-gpus replace CUDA_VISIBLE_DEVICES={os.environ['CUDA_VISIBLE_DEVICES']}")
+        os.environ['CUDA_VISIBLE_DEVICES'] = gpus[0]
     if args.out:
         folder_name = os.path.basename(os.path.normpath(args.out))
         root = args.out
