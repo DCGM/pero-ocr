@@ -9,7 +9,7 @@ Every fact is written in one place; everywhere else links to it.
 | where | answers | holds |
 |---|---|---|
 | `README.md` (top) | what pero-ocr is and how to start | installation, a quick start, models, citation, links to the rest |
-| `docs/CONTRIBUTING.md` | what every change must follow | every rule for contributors, complete, so that no other file has to be read to know them |
+| `docs/CONTRIBUTING.md` | what every change must follow | every rule for contributors, complete, so that no other file has to be read to know them; a last section for the maintainers (the GPU tier, merging, releases) |
 | `docs/<topic>.md` | what a part is, why it is built so | concepts, design, the reasons for the rules, how the part is checked |
 | `<subpackage>/README.md` | how to use a part | commands, options, inputs, output layout, examples, common errors |
 | `AGENTS.md` | what an agent must do, and which document to read before which work | instructions for agents only; for general rules, pointers here |
@@ -36,7 +36,7 @@ Every fact is written in one place; everywhere else links to it.
 |---|---|
 | [`architecture.md`](architecture.md) | whoever wants to understand pero-ocr, use it from code, or extend it: the main point, the pipeline, the page object, the stages, the output formats, how to add an engine or a format |
 | [`input-and-output.md`](input-and-output.md) | whoever gives pages to pero-ocr or uses what it writes: page images, PAGE XML, ALTO, logits, line images, rendered pages; what is read and what is written |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | whoever changes pero-ocr: the rules every change follows |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | whoever changes pero-ocr: the rules every change follows; the maintainers: the GPU tier, merging, releases |
 | [`testing.md`](testing.md) | whoever changes pero-ocr or its tests: the CPU suite and its tiers, tiny models, consistency checks, known bugs |
 | [`dependencies.md`](dependencies.md) | whoever installs pero-ocr, depends on it, or changes a dependency, a bound or the lock |
 | [`benchmark.md`](benchmark.md) | whoever works with the benchmark (`benchmark/`) or changes anything in pero-ocr that can influence it |
