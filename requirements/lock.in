@@ -26,4 +26,5 @@ arabic-reshaper==3.1.0
 ultralytics==8.4.226
 music21==10.5.2
 pillow==13.0.0
+pyyaml==6.0.4  # the benchmark's registries (benchmark/infer/registry.py); ultralytics no longer brings it
 pytest==9.2.0

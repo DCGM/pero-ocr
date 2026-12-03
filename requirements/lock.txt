@@ -180,6 +180,8 @@ pytest==9.2.0
     # via -r requirements/lock.in
 python-dateutil==3.0.0
     # via matplotlib
+pyyaml==6.0.4
+    # via -r requirements/lock.in
 rapidfuzz==3.9.7
     # via levenshtein
 requests==2.32.4
