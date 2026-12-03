@@ -1,5 +1,6 @@
 """OCR and DECODER: the comparison of two engines' text and outputs (records, logits, ALTO, PAGE XML), its measures,
 limits, report columns and the files of the pages that differ."""
+import functools
 import io
 import os
 import pickle
@@ -195,10 +196,27 @@ def compare_alto_words(wa, wb, h, sums, drawn):
         drawn[side] += [((w[1], w[3], w[2], w[4]), st) for w, st in zip(words, status)]
 
 
+@functools.lru_cache(maxsize=1)
+def _arabic_helper():
+    from pero_ocr.core.arabic_helper import ArabicHelper
+    return ArabicHelper()
+
+
+def alto_words(text):
+    """The words the ALTO export can write for a line's text: split at white space; of a right-to-left (Arabic) line
+    also each word turned from the model's label form into text (TextLine.to_altoxml_text), which the export skips for
+    a line it cannot align."""
+    words = text.split()
+    helper = _arabic_helper()
+    if not helper.is_arabic_line(text):
+        return [words]
+    return [words, [helper.label_form_to_string(w) for w in words]]
+
+
 def outputs_mismatch(texts, pagexml, alto, full_alto):
     """(lines checked, lines whose outputs disagree) of one side's page: the PAGE XML text and the ALTO words of a
-    line against its text in the records (the words: split at white space; a line without words may be missing in
-    ALTO). Of sparse outputs only the lines they hold."""
+    line against its text in the records (the words: alto_words; a line without words may be missing in ALTO). Of
+    sparse outputs only the lines they hold."""
     checked = bad = 0
     for i, t in texts.items():
         in_px, in_alto = i in pagexml, i in alto
@@ -207,7 +225,7 @@ def outputs_mismatch(texts, pagexml, alto, full_alto):
         checked += 1
         if in_px and pagexml[i] != t:
             bad += 1
-        elif in_alto and [w[0] for w in alto[i][1]] != t.split():
+        elif in_alto and [w[0] for w in alto[i][1]] not in alto_words(t):
             bad += 1
         elif not in_alto and full_alto and t.split():
             bad += 1

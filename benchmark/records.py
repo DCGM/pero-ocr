@@ -153,6 +153,22 @@ def logits_of_lines(data, line_ids):
     return pickle.dumps(out, protocol=pickle.HIGHEST_PROTOCOL)
 
 
+# A commit's records
+
+def commit_folder(results, value):
+    """The name of the records folder in results (the evaluation dir) of a commit given by its full hash or by a prefix
+    of it that only one commit's records there have; None when no records match. Exits when the prefix is ambiguous."""
+    if value and os.path.isdir(os.path.join(results, value)):
+        return value
+    if not re.fullmatch(r'[0-9a-f]{4,39}', value) or not os.path.isdir(results):
+        return None
+    found = sorted(n for n in os.listdir(results)
+                   if n.startswith(value) and re.fullmatch(r'[0-9a-f]{40}', n) and os.path.isdir(os.path.join(results, n)))
+    if len(found) > 1:
+        sys.exit(f'{value} is ambiguous in {results}: {", ".join(found)}')
+    return found[0] if found else None
+
+
 # Packing finished records
 
 STAGES = ('LAYOUT_PARSER', 'LINE_CROPPER', 'OCR', 'DECODER')

@@ -125,6 +125,7 @@ report.md says so.
 """
 import argparse
 import fcntl
+import functools
 import hashlib
 import json
 import logging
@@ -279,10 +280,20 @@ def environment():
         'packages': {d.metadata['Name'].lower(): d.version for d in metadata.distributions() if d.metadata['Name']},
         'torch_cuda': torch.version.cuda,
         'cudnn': torch.backends.cudnn.version(),
-        'gpu': torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
+        'gpu': gpu_name(),
     }
     env['packages'].pop('pero-ocr', None)  # the commit identifies pero-ocr
     return env
+
+
+@functools.lru_cache(maxsize=1)
+def gpu_name():
+    """The name of the first GPU this process sees (CUDA_VISIBLE_DEVICES; None without one), read by torch in a child
+    process: in this one it would initialize CUDA in the run's main process, on the machine's first GPU when the units
+    run on others."""
+    code = 'import torch; print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")'
+    out = subprocess.run([sys.executable, '-c', code], check=True, capture_output=True, text=True).stdout.strip()
+    return out or None
 
 
 def gpu_driver():
@@ -770,7 +781,7 @@ def main():
                         'a GPU busy: one GPU serves about two at full speed)')
     p.add_argument('--gpus', type=lambda s: s.split(','),
                    help='GPUs to spread the layout and OCR units over, e.g. 0,1,2 (CUDA_VISIBLE_DEVICES of each unit '
-                        'process); by default every unit uses the GPU this process sees')
+                        'process, replacing this process\'s); by default every unit uses the GPU this process sees')
     p.add_argument('--decoder-gpus', type=lambda s: s.split(','),
                    help='GPUs to spread the decoder units over (default: --gpus)')
     p.add_argument('--crop-workers', type=int, default=3)
@@ -825,6 +836,13 @@ def main():
         sys.exit('--chunk-pages must be at least 1')
     if args.sparse_output is not None and args.sparse_output < 2:
         sys.exit('--sparse-output must be at least 2 (without it, every line)')
+    gpus = list(dict.fromkeys((args.gpus or []) + (args.decoder_gpus or [])))
+    if gpus and not args.exact:
+        # this process sees the first GPU the units run on: the GPU recorded in environment.json, and the one a run
+        # without unit processes (run_inline) uses; --gpus are CUDA_VISIBLE_DEVICES values, not counted within it
+        if os.environ.get('CUDA_VISIBLE_DEVICES') not in (None, gpus[0]):
+            logger.warning(f"--gpus/--decoder-gpus replace CUDA_VISIBLE_DEVICES={os.environ['CUDA_VISIBLE_DEVICES']}")
+        os.environ['CUDA_VISIBLE_DEVICES'] = gpus[0]
     # the run-wide settings, in the modules that use them
     common.CHUNK_PAGES = args.chunk_pages
     common.KEEP_TORCHSCRIPT_FUSER = args.keep_torchscript_fuser
@@ -944,7 +962,7 @@ def main():
                                                                    files=dataset.fingerprint()),
                          ('pages', 'files'), 'from other pages', '--force-environment', args.force_environment)
         logger.info(f'{out}: {len(todo)} units to run')
-        if args.exact or (args.jobs <= 1 and len(args.gpus or []) <= 1 and len(args.decoder_gpus or []) <= 1):
+        if args.exact or (args.jobs <= 1 and len(gpus) <= 1):
             run_inline(todo, registry, dataset, out, args.crop_workers)
         else:
             failed += run_parallel(todo, registry, dataset, out, args, folder_name, all_units)

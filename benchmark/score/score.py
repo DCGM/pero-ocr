@@ -34,6 +34,7 @@ sys.path.insert(1, os.path.dirname(HERE))  # benchmark/: records.py, references.
 
 import ocr  # noqa: E402
 from common import write_tsv  # noqa: E402
+from records import commit_folder  # noqa: E402
 from references import load_lists  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -53,7 +54,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--benchmarks-dir', default=os.environ.get('PERO_OCR_BENCHMARKS'))
     p.add_argument('--evaluation-dir', default=os.environ.get('PERO_OCR_EVALUATION'))
-    p.add_argument('--commit', help='records folder name (default: the current commit)')
+    p.add_argument('--commit', help='the commit whose records to score: its full hash or a unique prefix (default: the '
+                                    'current commit)')
     p.add_argument('--out', help='the folder of a free run (infer.py --out) instead of a commit')
     p.add_argument('--benchmarks', nargs='*', help='only these benchmarks')
     args = p.parse_args()
@@ -64,6 +66,7 @@ def main():
     else:
         label = args.commit or subprocess.run(['git', '-C', REPO, 'rev-parse', 'HEAD'], check=True,
                                               capture_output=True, text=True).stdout.strip()
+        label = commit_folder(args.evaluation_dir, label) or label
         root = os.path.join(args.evaluation_dir, label)
     if not os.path.isdir(root):
         sys.exit(f'no records in {root}')

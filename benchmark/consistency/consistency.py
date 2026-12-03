@@ -55,7 +55,8 @@ For every benchmark both hold and every unit both hold, on the pages both units 
                     end add up to more than WORD_SHIFT_REL h, more for a word whose length changed; F1 judged); the
                     charset of the logits: the symbols not in both (only in base, only in new), the largest over the
                     lines (any difference fails); each side's PAGE XML text and ALTO words
-                    against its records (a mismatch in new fails).
+                    against its records (a right-to-left line's words turned from the label form
+                    into text, as the ALTO export does; a mismatch in new fails).
                     On the annotated lines (the lines of the test lists) separately: their text change (over the
                     reference characters; a line one side did not output counts as empty) and the CER of either side
                     against the references (as score.py computes it, also modernized), with its change. The logits are compared only on
@@ -132,7 +133,7 @@ import layout  # noqa: E402
 import ocr  # noqa: E402
 from common import (ALL, EXPECTED, FAIL, HEAVY, PASS, RANK, WARN, add, fmt, heavy, judge, read_json,  # noqa: E402
                     rounded, write_tsv)
-from records import kept_outputs, names, read_file  # noqa: E402
+from records import commit_folder, kept_outputs, names, read_file  # noqa: E402
 from references import load_lists  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -157,15 +158,16 @@ HEAVY_PAGE_LIMITS = {stage: MODULES[stage].HEAVY_PAGE_LIMITS[stage] for stage in
 # Reading the records
 
 def records_root(value, results):
-    """(folder, label) of --base or --new: a free run's folder, or a commit's records in results."""
+    """(folder, label) of --base or --new: a free run's folder, or a commit's records in results (its full hash or a
+    unique prefix; the label is the full hash)."""
     if os.path.isdir(value):
         return value, os.path.basename(os.path.normpath(value))
     if not results:
         sys.exit(f'{value} is not a folder, and no --evaluation-dir (PERO_OCR_EVALUATION) to find a commit in')
-    folder = os.path.join(results, value)
-    if not os.path.isdir(folder):
+    name = commit_folder(results, value)
+    if name is None:
         sys.exit(f'no records of {value} in {results}')
-    return folder, value
+    return os.path.join(results, name), name
 
 
 def units_of(records):
@@ -421,15 +423,18 @@ def env_diff(a, b):
 
 
 def commits(records):
-    """The commits the records were computed with (run.json; a free run's too), with ' + uncommitted changes' when a
-    run had any: what summary.md names, never a free run's folder name (it can name a machine)."""
+    """The commits the records were computed with: what summary.md names. A commit's records: the commit of their
+    folder (they have no run.json); a free run's: the commits of its run.json, with ' + uncommitted changes' when a run
+    had any, marked as a free run, never by its folder's name (it can name a machine)."""
     try:
         runs = read_json(os.path.join(records, 'run.json'))
     except (OSError, ValueError):
-        return '–'
+        folder = os.path.basename(os.path.dirname(os.path.abspath(records)))
+        return f'`{folder[:12]}`' if re.fullmatch(r'[0-9a-f]{40}', folder) else '–'
     found = sorted({r['commit'][:12] for r in runs if r.get('commit')})
     dirty = any(r.get('dirty') for r in runs)
-    return ', '.join(f'`{c}`' for c in found) + (' + uncommitted changes' if dirty else '') if found else '–'
+    return (', '.join(f'`{c}`' for c in found) + (' + uncommitted changes' if dirty else '') if found else '–') + \
+        ' (a free run)'
 
 
 def registries(records):
