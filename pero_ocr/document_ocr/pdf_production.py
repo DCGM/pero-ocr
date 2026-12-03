@@ -151,7 +151,7 @@ def merge_2_pdfs(img_pdf_fn, xml_pdf_fn, out, tmp_dir_fn):
     core_fn = 'py_template'
     tex_fn = os.path.join(tmp_dir_fn, f'{core_fn}.tex')
     with open(tex_fn, 'w') as f:
-        f.write(PREAMBULE)
+        f.write(PREAMBLE)
         f.write(DOCUMENT_BEGIN)
         f.write(print_page_with_overlay(img_pdf_fn, xml_pdf_fn))
         f.write(DOCUMENT_END)
@@ -177,7 +177,7 @@ def print_page_with_overlay(img_path, ocr_path):
     )
 
 
-PREAMBULE = (
+PREAMBLE = (
    "\\documentclass{standalone}\n"
    "\\usepackage{ocgx}\n"
    "\\usepackage{graphicx}\n"

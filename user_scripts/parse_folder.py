@@ -41,14 +41,14 @@ def parse_arguments():
     parser.add_argument('--output-logit-path', help='')
     parser.add_argument('--output-alto-path', help='')
     parser.add_argument('--output-transcriptions-file-path', help='')
-    parser.add_argument('--skipp-missing-xml', action='store_true', help='Skipp images which have missing xml.')
+    parser.add_argument('--skip-missing-xml', action='store_true', help='Skip images which have missing xml.')
 
     parser.add_argument('--word-splitters', default=None, type=str, help='Word splitters for ALTO XML export.')
 
     parser.add_argument('--device', choices=["gpu", "cpu"], default="gpu")
     parser.add_argument('--gpu-id', type=int, default=None, help='If set, the computation runs of the specified GPU, otherwise safe-gpu is used to allocate first unused GPU.')
 
-    parser.add_argument('--process-count', type=int, default=1, help='Number of parallel processes (this works mostly only for line cropping and it probably fails and crashes for most other uses cases).')
+    parser.add_argument('--process-count', type=int, default=1, help='Number of parallel processes (this works mostly only for line cropping and it probably fails and crashes for most other use cases).')
     args = parser.parse_args()
     return args
 
@@ -347,7 +347,7 @@ def main():
             images_to_process = [image for id, image in zip(ids_to_process, images_to_process) if id not in already_processed_files]
             ids_to_process = [id for id in ids_to_process if id not in already_processed_files]
 
-    if input_xml_path and args.skipp_missing_xml:
+    if input_xml_path and args.skip_missing_xml:
         filtered_ids_to_process = []
         filtered_images_to_process = []
         for file_id, image_file_name in zip(ids_to_process, images_to_process):

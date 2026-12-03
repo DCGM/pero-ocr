@@ -113,34 +113,34 @@ def split_string_to_charachters(line: Textline) -> Textline:
 
 def find_parent(root: ET.Element, target: ET.Element) -> Tuple[int, ET.Element]:
     """Recursively find the parent of a target element."""
-    for paragaraph in root.findall('.//{*}TextBlock'):
-        for i, child in enumerate(paragaraph):
+    for paragraph in root.findall('.//{*}TextBlock'):
+        for i, child in enumerate(paragraph):
             if child is target:  # If the target is found as a child
-                return i, paragaraph
+                return i, paragraph
     raise ValueError('Parent not found')
 
 def add_line_to_paragraph(line_to_add: Textline, line: Textline, source_root: ET.Element):
-    index, parrent = find_parent(source_root, line.element)
+    index, parent = find_parent(source_root, line.element)
 
     if line_to_add.y < line.y: # add before line
-        parrent.insert(index, line_to_add.element)
+        parent.insert(index, line_to_add.element)
     else:
-        parrent.insert(index + 1, line_to_add.element)
+        parent.insert(index + 1, line_to_add.element)
 
-    x = int(parrent.attrib['HPOS'])
-    y = int(parrent.attrib['VPOS'])
-    x2 = x + int(parrent.attrib['WIDTH'])
-    y2 = y + int(parrent.attrib['HEIGHT'])
+    x = int(parent.attrib['HPOS'])
+    y = int(parent.attrib['VPOS'])
+    x2 = x + int(parent.attrib['WIDTH'])
+    y2 = y + int(parent.attrib['HEIGHT'])
     x = min(x, line_to_add.x)
     y = min(y, line_to_add.y)
     x2 = max(x2, line_to_add.x + line_to_add.width)
     y2 = max(y2, line_to_add.y + line_to_add.height)
     width = x2 - x
     height = y2 - y
-    parrent.attrib['HPOS'] = str(x)
-    parrent.attrib['VPOS'] = str(y)
-    parrent.attrib['WIDTH'] = str(width)
-    parrent.attrib['HEIGHT'] = str(height)
+    parent.attrib['HPOS'] = str(x)
+    parent.attrib['VPOS'] = str(y)
+    parent.attrib['WIDTH'] = str(width)
+    parent.attrib['HEIGHT'] = str(height)
 
 
 def add_line_as_new_paragraph(merge_text_line: Textline, source_root: ET.Element):
@@ -161,7 +161,7 @@ def add_line_as_new_paragraph(merge_text_line: Textline, source_root: ET.Element
     print_space.append(paragraph)
 
 
-def render_image(source_image_path: str, source_root: ET.Element, output_image_path: str, sufix: str):
+def render_image(source_image_path: str, source_root: ET.Element, output_image_path: str, suffix: str):
     import seaborn as sns
     img = cv2.imread(source_image_path)
     paragraphs = source_root.findall('.//{*}TextBlock')
@@ -184,7 +184,7 @@ def render_image(source_image_path: str, source_root: ET.Element, output_image_p
             height = int(line.attrib['HEIGHT'])
             cv2.rectangle(img, (x, y), (x + width, y + height), color, 1)
 
-    output_image_path = os.path.join(output_image_path, f"render_{sufix}.jpg")
+    output_image_path = os.path.join(output_image_path, f"render_{suffix}.jpg")
     cv2.imwrite(output_image_path, img)
 
 

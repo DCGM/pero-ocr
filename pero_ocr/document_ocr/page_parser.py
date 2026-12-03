@@ -504,7 +504,7 @@ class LineCropper(object):
                 line.crop = np.zeros(
                     (self.crop_engine.line_height, self.crop_engine.line_height, 3))
                 print(f"WARNING: Failed to crop line {line.id} in page {page_layout.id}. "
-                      f"Probably contain vertical line. Contanct Olda Kodym to fix this bug!")
+                      f"Probably contain vertical line. Contact Olda Kodym to fix this bug!")
         return page_layout
 
     def crop_lines(self, img, lines: list):
@@ -516,7 +516,7 @@ class LineCropper(object):
                 line.crop = np.zeros(
                     (self.crop_engine.line_height, self.crop_engine.line_height, 3))
                 print(f"WARNING: Failed to crop line {line.id}. Probably contain vertical line. "
-                      f"Contanct Olda Kodym to fix this bug!")
+                      f"Contact Olda Kodym to fix this bug!")
 
 
 class PageOCR:
