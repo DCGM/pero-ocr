@@ -188,10 +188,11 @@ recommended way.
   appended (`model.pt.cpu`). A network without device-specific code exports once, and the `.cpu` file is a copy; a
   half-precision export for the GPU needs a `float32` export for the CPU. Without the `.cpu` file the model cannot
   run on the CPU (#135).
-- **The torch version.** A TorchScript file loads in the torch that exported it and in newer ones, not in older ones.
-  pero-ocr accepts torch 2.4 and newer (`pyproject.toml`), and the legacy release 0.8.0 runs torch 2.4.1
-  (`docs/dependencies.md`), so export with torch 2.4.1 for a model that every supported pero-ocr can run. torch has
-  deprecated TorchScript; pero-ocr will move away from it (#107), and this page will say how.
+- **The torch version.** A TorchScript file loads in the torch that exported it and in newer ones, not in older ones,
+  so the torch you export with decides which pero-ocr releases can run the model. Exporting with the torch of the
+  current release's lock (`requirements/lock.txt`) is fine. A model that should also run on the legacy release 0.8.0
+  (torch 2.4.1, `docs/dependencies.md`) has to be exported with torch 2.4.1. torch has deprecated TorchScript;
+  pero-ocr will move away from it (#107), and this page will say how.
 - **No state between calls.** The text of a line must depend only on that line: the network keeps nothing from one
   call to the next, and the padding does not change what it reads ("What the engine does with the crops", above).
 
