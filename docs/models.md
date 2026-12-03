@@ -28,58 +28,18 @@ pero-ocr has two OCR engines, and a model is written for one of them:
   one character at a time. Its outputs belong to the decoding steps, not to places in the line, so ALTO word positions
   are only estimated (#103) and the language model decoder cannot use them.
 
-The same model must get the same input at inference as it got in training. Most models that load and still read
-badly break this, so the input comes first.
+A model has to read well what pero-ocr gives it at inference. Most models that load and still read badly were trained
+on something else, so the input comes first.
 
 ## The input: line crops
 
-pero-ocr never gives the network the page. The line cropper (`[LINE_CROPPER]`, `EngineLineCropper` in
-`pero_ocr/core/crop_engine.py`) cuts every text line out of the page as a straight strip, and the OCR engine reads the
-strips.
+pero-ocr never gives the network the page. The line cropper (`[LINE_CROPPER]`) cuts every text line out of the page as
+a straight strip of fixed height, and the OCR engine reads the strips.
 
-### How a line is cropped
+### Train on pero-ocr's crops
 
-A line on the page is its **baseline** (a polyline under the text) and its **heights**: how far the text reaches above
-and below the baseline, in pixels. Both come from the layout model, or from the PAGE XML pero-ocr reads
-(`docs/input-and-output.md`).
-
-- The crop follows the baseline: the curve fitted through its points (`INTERP`: the order of a fitted polynomial, or 0
-  for a cubic interpolation through the points) is straightened, so curved and tilted lines become straight strips.
-- **Vertically**, the band from `heights[0] × LINE_SCALE` above the baseline to `heights[1] × LINE_SCALE` below it is
-  scaled to exactly `LINE_HEIGHT` pixels. `LINE_SCALE` above 1 takes more of the surroundings in; the baseline lies
-  about `LINE_HEIGHT × heights[0] / (heights[0] + heights[1])` from the top.
-- **Horizontally**, the line is sampled at the same scale as vertically, so the proportions of the letters stay as on
-  the page; the width of the crop follows from the length of the baseline. The crop starts and ends exactly at the
-  ends of the baseline, without a margin.
-- What lies outside the page is black.
-- The crop is an 8-bit image with three channels in OpenCV's order, **BGR**, also for a grayscale page.
-
-So the crop height is fixed by the model (`line_px_height` in the json, and `LINE_HEIGHT` must be the same), while
-`LINE_SCALE` and `INTERP` decide what the model sees in it: they belong to the model as much as the weights do, and
-changing them changes what the model reads.
-
-### What the engine does with the crops
-
-- The crops are sorted by width and read in batches of up to 32 lines.
-- Every crop of a batch is put 32 px from the left edge of a black canvas. The canvas is as wide as the widest crop of
-  the batch, rounded up to a multiple of 32, plus 32 px on each side; everything around the crop is black (0).
-  The network therefore sees a black margin of 32 px on the left and a black margin of 32 px or more on the right,
-  which depends on the other lines of the batch.
-- The values are divided by 255: the network gets floats from 0 to 1.
-- CTC: a batch wider than 3840 px is cut to 3840 px (the engine prints a warning), so the end of a very long line is
-  lost.
-- Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle. Lines
-  wider than `max_line_width` (json) are split into parts of that width, overlapping by a quarter of it, the parts are
-  read separately and their texts are joined where they overlap best.
-
-A model that reads a line differently depending on the black margin on its right reads it differently depending on the
-other lines of the page. Train with a black margin of varying width on the right (and 32 px on the left), so the
-margin does not matter; `check-ocr-model` shows whether it does ("Checking a model", below).
-
-### Making training data
-
-The surest way to get crops exactly as pero-ocr makes them is to let pero-ocr make them. From page images with PAGE XML
-that holds the lines and their text (from pero-ocr, or from another tool):
+Let pero-ocr crop the training lines: then the model learns on exactly what it will read. From page images with PAGE
+XML that holds the lines and their text (from pero-ocr, or from another tool):
 
 ```ini
 # crop.ini: only the line cropper, with the settings of your model
@@ -102,14 +62,53 @@ parse-folder -c crop.ini -i images/ -x page_xml/ --output-line-path lines/ --out
 `lines/` then holds every line crop as `<page>-<line id>.jpg`, and `lines.txt` one row `<page>-<line id>.jpg <text>`
 for every line with text. With a path containing `lmdb`, the crops of the lines with text go into an LMDB database
 instead (`docs/input-and-output.md`, "Other outputs"). From Python, `EngineLineCropper(line_height=..., poly=...,
-scale=...).crop(image, baseline, heights)` crops one line.
+scale=...).crop(image, baseline, heights)` (`pero_ocr/core/crop_engine.py`) crops one line.
 
-- **Heights from the same source as at inference.** pero-ocr's layout model gives every line its heights; lines drawn
-  by hand or by another tool get heights estimated from their polygon, which can differ systematically.
-  A model trained on one kind of heights reads the other kind worse. If the model will run after pero-ocr's layout
-  model, take the lines of the training pages from it too, and put the text into them.
-- **Augmentation** (noise, blur, small changes of the scale) is up to the training, as long as the crops keep the
-  geometry above: the height, the baseline position, the proportions, the black margins.
+The crops are 8-bit images with three channels in OpenCV's order, **BGR**, also for a grayscale page.
+
+- **Heights from the same source as at inference.** A line is cropped around its baseline, as high as its heights say
+  (how far the text reaches above and below the baseline). pero-ocr's layout model gives every line its heights;
+  lines drawn by hand or by another tool get heights estimated from their polygon, which can differ systematically. If
+  the model will run after pero-ocr's layout model, take the lines of the training pages from it too, and put the text
+  into them.
+- **Augmentation** is up to the training, and heavy augmentation usually helps: noise, blur, scale, shifts, crops
+  taller or shorter than the heights say. The model must read the plain crops well, since those are what it gets, so
+  they stay part of the training data.
+
+### The cropper settings belong to the model
+
+The three settings of `[LINE_CROPPER]` decide what the model sees, so the values used for the training crops go into
+every engine configuration that runs the model:
+
+- `LINE_HEIGHT`: the height of the crop in pixels; the model's `line_px_height` (json) must be the same.
+- `LINE_SCALE`: how much of the surroundings above and below the text the crop takes in: the line's heights are
+  multiplied by it before the band around the baseline is scaled to `LINE_HEIGHT`. The width is scaled by the same
+  factor, so the letters keep their proportions.
+- `INTERP`: how the crop follows a curved baseline: the order of a polynomial fitted to its points, or 0 for a cubic
+  interpolation through them.
+
+How the cropper works: `docs/architecture.md`, "Line cropper"; every option: `pero_ocr/README.md`.
+
+### What the engine does with the crops
+
+This happens in the OCR engine, after the cropper, so cropping with pero-ocr does not include it; the training has to
+do the same:
+
+- The crops are sorted by width and read in batches of up to 32 lines.
+- Every crop of a batch is put 32 px from the left edge of a black canvas. The canvas is as wide as the widest crop of
+  the batch, rounded up to a multiple of 32, plus 32 px on each side; everything around the crop is black (0).
+  The network therefore sees a black margin of 32 px on the left and a black margin of 32 px or more on the right,
+  which depends on the other lines of the batch.
+- The values are divided by 255: the network gets floats from 0 to 1.
+- CTC: a batch wider than 3840 px is cut to 3840 px (the engine prints a warning), so the end of a very long line is
+  lost.
+- Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle. Lines
+  wider than `max_line_width` (json) are split into parts of that width, overlapping by a quarter of it, the parts are
+  read separately and their texts are joined where they overlap best.
+
+A model that reads a line differently depending on the black margin on its right reads it differently depending on the
+other lines of the page. Train with a black margin of varying width on the right (and 32 px on the left), so the
+margin does not matter; `check-ocr-model` shows whether it does ("Checking a model", below).
 
 ## The output: characters and logits
 
@@ -263,7 +262,7 @@ It prints one line per check, `PASS`, `WARN` or `FAIL`, and exits with 1 if a ch
 - **The network**: CTC, the shape of `model(x)` (characters + 1 classes, four pixels per position) at several widths;
   transformer, `encode`, `adapt` and `decode_step` and the shape of their result; the values are finite.
 - **The engine** runs on crops of several widths, alone and in batches.
-- **With line images** (`--lines`, in the format `parse-folder` writes, see "Making training data"): the CER of the
+- **With line images** (`--lines`, in the format `parse-folder` writes, see "Train on pero-ocr's crops"): the CER of the
   model on them and the worst lines; whether every line reads the same alone as in a batch (otherwise the model
   depends on the padding); whether the CPU and the GPU read the lines the same. `--max-cer` makes a CER above it a
   failure.
