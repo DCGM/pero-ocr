@@ -148,6 +148,7 @@ import cropper  # noqa: E402
 import decoder  # noqa: E402
 import layout  # noqa: E402
 import ocr  # noqa: E402
+import records  # noqa: E402
 import text_outputs  # noqa: E402
 from common import (STAGES, Dataset, Unit, read_page_stats, read_unit, recorded_pages, utc_now,  # noqa: E402
                     write_unit)
@@ -449,6 +450,14 @@ def write_report(out, commit):
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Adopting units of another commit
+
+
+def refuse_packed(root, what):
+    """A run adds pages to the records' folders: refuse records packed for keeping (records.py --pack)."""
+    packed = [u for u in records.unit_folders(root) if records.packed(u)] if os.path.isdir(root) else []
+    if packed:
+        sys.exit(f'{what} {root} is packed ({len(packed)} units, e.g. {packed[0]}); unpack it first: '
+                 f'python benchmark/records.py --unpack {root}')
 
 
 def adopt_source(value, results):
@@ -861,6 +870,8 @@ def main():
             units = [u for u in all_units.values() if any(u.id.startswith(prefix) for prefix in args.units)]
         work.append((dataset, registry, out, units, all_units))
 
+    for _, _, out, _, _ in work:
+        refuse_packed(out, 'the records')
     RUN.update(hostname=socket.gethostname(), commit=folder_name if not args.out else current_commit())
     if not args.list and not args.exact:  # unit processes run under the lock of the run that started them
         for _, _, out, _, _ in work:
@@ -899,6 +910,7 @@ def main():
         return
     if args.adopt:
         source, source_commit = adopt_source(args.adopt_from, args.evaluation_dir)
+        refuse_packed(source, '--adopt-from')
         for dataset, registry, out, _, _ in work:
             os.makedirs(out, exist_ok=True)
             check_record(os.path.join(out, 'environment.json'), environment(), ENV_KEYS,

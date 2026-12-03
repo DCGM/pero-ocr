@@ -257,6 +257,20 @@ engine again, and must get the recorded lines).
 
 See the docstring of `infer.py` for what each unit records.
 
+**Packing finished records.** A unit keeps one file per page in each of its folders (`lines/`, the outputs, a layout
+unit's `page_xml/`): a whole benchmark makes many thousands of files, which are rarely opened but slow to copy and back
+up. Records kept for good are packed first:
+
+    python benchmark/records.py --pack <records>      # <commit>/, a free run's folder, or one <benchmark>/ of them
+    python benchmark/records.py --unpack <records>
+
+`--pack` turns each such folder into `<folder>.zip` holding `<folder>/<file>`, the same files (checked before the
+folder is removed), compressed (the text files a lot, the logits less); it refuses records with an unfinished run
+(`.partial`). A page's file can be read without unpacking (`unzip -l`, `unzip -p`, Python's `zipfile`). `score.py`
+and `consistency.py` read packed and unpacked units alike (`benchmark/records.py`); `infer.py` refuses packed records,
+to run into them or to adopt from them: `--unpack` them first. `crops.png.lmdb`, the reports and the consistency
+images stay as they are.
+
 Consistency
 -----------
 

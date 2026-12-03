@@ -1,5 +1,6 @@
 """OCR and DECODER: the comparison of two engines' text and outputs (records, logits, ALTO, PAGE XML), its measures,
 limits, report columns and the files of the pages that differ."""
+import io
 import os
 import pickle
 
@@ -8,7 +9,7 @@ import Levenshtein
 
 from common import (ALL, IMAGE_EXT, add, caption, extreme, fmt, fmt_all, page_image, panel_scale, ratio, read_json,
                     stack, write_image)
-from records import held_pages, kept_outputs, read_page
+from records import held_pages, kept_outputs, read_file, read_page
 from references import clean, modernize
 
 STAGES = ('OCR', 'DECODER')
@@ -128,11 +129,11 @@ def read_alto(folder, kind, page):
     """{line id: (height, [(word, start, end, top, bottom, confidence)])} of a page's ALTO, {} without it (a word
     without WC: confidence 1)."""
     import xml.etree.ElementTree as ET
-    path = os.path.join(folder, kind, page + '.xml') if kind else None
-    if not path or not os.path.isfile(path):
+    data = read_file(folder, kind, page + '.xml') if kind else None
+    if data is None:
         return {}
     out = {}
-    for el in ET.parse(path).iter():
+    for el in ET.parse(io.BytesIO(data)).iter():
         if _tag(el) == 'TextLine':
             line_id = el.get('ID', '')
             line_id = line_id[len('line_'):] if line_id.startswith('line_') else line_id
@@ -146,11 +147,11 @@ def read_alto(folder, kind, page):
 def read_pagexml_text(folder, kind, page):
     """{line id: text} of a page's PAGE XML, {} without it."""
     import xml.etree.ElementTree as ET
-    path = os.path.join(folder, kind, page + '.xml') if kind else None
-    if not path or not os.path.isfile(path):
+    data = read_file(folder, kind, page + '.xml') if kind else None
+    if data is None:
         return {}
     out = {}
-    for el in ET.parse(path).iter():
+    for el in ET.parse(io.BytesIO(data)).iter():
         if _tag(el) == 'TextLine':
             equiv = [x for x in el if _tag(x) == 'TextEquiv']
             uni = [x for x in equiv[0] if _tag(x) == 'Unicode'] if equiv else []
@@ -229,11 +230,10 @@ class _Unpickler(pickle.Unpickler):
 
 def load_logits(folder, kind, page):
     """({line id: its logits}, {line id: its charset}) of a page's stored logits."""
-    path = os.path.join(folder, kind, page + '.logits')
-    if not os.path.isfile(path):
+    raw = read_file(folder, kind, page + '.logits') if kind else None
+    if raw is None:
         return {}, {}
-    with open(path, 'rb') as f:
-        data = _Unpickler(f).load()
+    data = _Unpickler(io.BytesIO(raw)).load()
     logits = {k: v for k, v in data.items() if k not in ('line_characters', 'logit_coords') and v is not None}
     return logits, data.get('line_characters') or {}
 

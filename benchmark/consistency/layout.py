@@ -1,9 +1,11 @@
 """LAYOUT_PARSER: the comparison of two layouts (PAGE XML), its measures, limits, report columns and page images."""
+import io
 import json
 import os
 
 import numpy as np
 
+from records import names, read_file
 from common import IMAGE_EXT, caption, extreme, fmt_all, page_image, panel_scale, stack, write_image
 
 STAGES = ('LAYOUT_PARSER',)
@@ -39,8 +41,8 @@ SHOW_BY = {'LAYOUT_PARSER': [('lines_f1', True), ('regions_f1', True)]}
 
 # Reading the layout
 
-def page_layout(path):
-    """(regions, lines) of a PAGE XML file in the order of the file: regions [(id, polygon)],
+def page_layout(data):
+    """(regions, lines) of a PAGE XML file (its bytes) in the order of the file: regions [(id, polygon)],
     lines [(id, polygon, baseline, heights, region id)]."""
     from lxml import etree
     from shapely.geometry import LineString, Polygon
@@ -62,7 +64,7 @@ def page_layout(path):
         except ValueError:
             return {}
     regions, lines = [], []
-    for el in etree.parse(path).getroot().iter():
+    for el in etree.parse(io.BytesIO(data)).getroot().iter():
         tag = etree.QName(el).localname
         if tag == 'TextRegion':
             regions.append((el.get('id'), polygon(points(child(el, 'Coords')))))
@@ -158,8 +160,8 @@ def compare_layout_page(base, new, page):
     (elsewhere on the page); of the valid pairs of lines also whether they are in another region. Not compared: categories (only YOLO layouts set them, and no
     benchmark runs one) and the reading order (not evaluated by the benchmark yet, see docs/benchmark.md)."""
     import statistics
-    rb, lb = page_layout(os.path.join(base, 'page_xml', page + '.xml'))
-    rn, ln = page_layout(os.path.join(new, 'page_xml', page + '.xml'))
+    rb, lb = page_layout(read_file(base, 'page_xml', page + '.xml'))
+    rn, ln = page_layout(read_file(new, 'page_xml', page + '.xml'))
     sums, assigned = {}, {}
     rm, lm = {}, {}
     for x, m, a, b in (('regions', rm, rb, rn), ('lines', lm, lb, ln)):
@@ -250,10 +252,7 @@ class Unit:
 
     def held(self):
         """(pages of base, pages of new)."""
-        def xmls(f):
-            d = os.path.join(f, 'page_xml')
-            return {x[:-4] for x in os.listdir(d) if x.endswith('.xml') and not x.startswith('.')} if os.path.isdir(d) else set()
-        return xmls(self.base), xmls(self.new)
+        return ({x[:-4] for x in names(f, 'page_xml', '.xml')} for f in (self.base, self.new))
 
     def compare_page(self, page):
         """(sums, what to draw, annotated sums per test list: none)."""

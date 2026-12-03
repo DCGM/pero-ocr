@@ -132,6 +132,7 @@ import layout  # noqa: E402
 import ocr  # noqa: E402
 from common import (ALL, EXPECTED, FAIL, HEAVY, PASS, RANK, WARN, add, fmt, heavy, judge, read_json,  # noqa: E402
                     rounded, write_tsv)
+from records import kept_outputs, names, read_file  # noqa: E402
 from references import load_lists  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -343,18 +344,17 @@ RENAMES = (
 )
 
 
-def pickle_modules(path):
-    """The numpy and scipy modules a pickle file names."""
+def pickle_modules(data):
+    """The numpy and scipy modules a pickle (its bytes) names."""
     import pickletools
     mods, strings = set(), []
-    with open(path, 'rb') as f:
-        for op, arg, _ in pickletools.genops(f):
-            if op.name == 'GLOBAL':
-                mods.add(arg.split(' ')[0])
-            elif op.name == 'STACK_GLOBAL' and len(strings) >= 2:
-                mods.add(strings[-2])
-            elif isinstance(arg, str) and 'UNICODE' in op.name:
-                strings.append(arg)
+    for op, arg, _ in pickletools.genops(data):
+        if op.name == 'GLOBAL':
+            mods.add(arg.split(' ')[0])
+        elif op.name == 'STACK_GLOBAL' and len(strings) >= 2:
+            mods.add(strings[-2])
+        elif isinstance(arg, str) and 'UNICODE' in op.name:
+            strings.append(arg)
     return {m for m in mods if m.split('.')[0] in ('numpy', 'scipy')}
 
 
@@ -364,10 +364,9 @@ def logits_modules(records, units, sample=3):
     for uid, folder in units.items():
         if not uid.startswith('OCR/'):
             continue
-        for kind in sorted(f for f in os.listdir(folder) if re.fullmatch(r'logits(\.1in\d+)?', f)):
-            files = sorted(f for f in os.listdir(os.path.join(folder, kind)) if f.endswith('.logits'))[:sample]
-            for f in files:
-                mods |= pickle_modules(os.path.join(folder, kind, f))
+        for kind in sorted(f for f, (k, _) in kept_outputs(folder).items() if k == 'logits'):
+            for f in sorted(names(folder, kind, '.logits'))[:sample]:
+                mods |= pickle_modules(read_file(folder, kind, f))
     return mods
 
 
