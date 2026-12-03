@@ -191,6 +191,21 @@ are and how a benchmark is run; this section says when.
   concrete: no model names, pages or paths; the full report stays with the private records (above, "The repository
   is public").
 
+### Merging into `develop`
+
+- **Fast-forward when you can** (recommended): rebase the pull request onto `develop`'s current tip, run the tests
+  and the GPU tier on that commit, and move `develop` to it:
+
+      git push origin <commit>:develop
+
+  The tested commit is then `develop`'s tip, and its records are the base for the next pull request without another
+  run. GitHub marks the pull request as merged by itself. A contributor's branch can be rebased by a maintainer when
+  the pull request allows edits from maintainers.
+- **Otherwise a merge commit** ("Create a merge commit"), for a pull request that cannot be fast-forwarded: an old
+  branch whose author cannot update it, a rebase that would rewrite work others build on. `develop`'s new tip then
+  has no records of its own; the next GPU tier records them first.
+- `master` is different: it is only ever fast-forwarded (below, "Releases").
+
 ### Keeping `pero-ocr-private` in step
 
 - **A pull request into `develop` that changes what `pero-ocr-private` describes also updates it**, before or with the
