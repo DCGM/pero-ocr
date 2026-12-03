@@ -6,7 +6,8 @@ import pickle
 import numpy as np
 import Levenshtein
 
-from common import ALL, PANEL_HEIGHT, add, caption, extreme, fmt, fmt_all, page_image, ratio, read_json, stack
+from common import (ALL, IMAGE_EXT, add, caption, extreme, fmt, fmt_all, page_image, panel_scale, ratio, read_json,
+                    stack, write_image)
 from records import held_pages, kept_outputs, read_page
 from references import clean, modernize
 
@@ -542,7 +543,7 @@ class Unit:
         if drawn['text']:
             write_differ(os.path.join(folder, DIFFER_TEXT, row['page']), drawn['text'])
         if drawn['words'] and 'alto_words_f1' in reasons:
-            draw_words(os.path.join(folder, DIFFER_ALTO, row['page']) + '.png', row['page'], drawn['words'],
+            draw_words(os.path.join(folder, DIFFER_ALTO, row['page']), row['page'], drawn['words'],
                        self.dataset, row)
 
 
@@ -578,7 +579,7 @@ def draw_words(path, page, words, dataset, row):
         x1 = int(max(b[2] for b in boxes)) + 20 if boxes else 1000
         y1 = int(max(b[3] for b in boxes)) + 20 if boxes else 1000
         img = np.full((y1, x1, 3), 255, np.uint8)
-    scale = min(1.0, PANEL_HEIGHT / img.shape[0])
+    scale = panel_scale(img, [b[3] - b[1] for b, _ in words['base']])  # a word box is as high as its line's text
     background = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else img.copy()
     background = (background * 0.6 + 255 * 0.4).astype(np.uint8)
     panels = []
@@ -597,14 +598,13 @@ def draw_words(path, page, words, dataset, row):
     body = np.hstack([panels[0], gap, panels[1]])
     head = caption(body.shape[1], f"{page}  {row.get('verdict') or ''}  {row.get('why') or row.get('shown') or ''}  ALTO words, thin: the same "
                                   f"(grey: unsure, WC < {WORD_CONF}, not counted); thick: moved (orange), no counterpart (red)")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    cv2.imwrite(path, stack([head, body], max(head.shape[1], body.shape[1])))  # the caption may be the wider
+    write_image(path, stack([head, body], max(head.shape[1], body.shape[1])))  # the caption may be the wider
 
 
 def page_cell(folder, page):
     """A page in the unit's report, linking to what differs on it (its text base and new; its ALTO words)."""
     base, new = (os.path.join(DIFFER_TEXT, page + ext) for ext in ('.base.txt', '.new.txt'))
-    words = os.path.join(DIFFER_ALTO, page + '.png')
+    words = os.path.join(DIFFER_ALTO, page + IMAGE_EXT)
     links = ([f"[text base]({base}), [new]({new})"] if os.path.exists(os.path.join(folder, base)) else []) \
         + ([f"[ALTO words]({words})"] if os.path.exists(os.path.join(folder, words)) else [])
     return f"`{page}`" + (f" ({', '.join(links)})" if links else '')

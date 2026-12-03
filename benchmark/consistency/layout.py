@@ -4,7 +4,7 @@ import os
 
 import numpy as np
 
-from common import PANEL_HEIGHT, caption, extreme, fmt_all, page_image, stack
+from common import IMAGE_EXT, caption, extreme, fmt_all, page_image, panel_scale, stack, write_image
 
 STAGES = ('LAYOUT_PARSER',)
 
@@ -262,7 +262,7 @@ class Unit:
 
     def write_page_files(self, folder, row, drawn, reasons):
         """What differs on a page shown (reasons: the measures it is shown for): its image."""
-        draw_layout(os.path.join(folder, DIFFER, row['page']) + '.png', row['page'], drawn, self.dataset, row)
+        draw_layout(os.path.join(folder, DIFFER, row['page']), row['page'], drawn, self.dataset, row)
 
 
 # What differs on a WARN or HEAVY page, next to pages.tsv: an image of the page. It shows the page's content: only for
@@ -286,7 +286,8 @@ def draw_layout(path, page, drawn, dataset, row):
         x1 = int(max(p.bounds[2] for p in polys)) + 20 if polys else 1000
         y1 = int(max(p.bounds[3] for p in polys)) + 20 if polys else 1000
         img = np.full((y1, x1, 3), 255, np.uint8)
-    scale = min(1.0, PANEL_HEIGHT / img.shape[0])
+    scale = panel_scale(img, [p.bounds[3] - p.bounds[1] for p, _ in drawn[('lines', 'base')]
+                              if p is not None and not p.is_empty])
     background = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA) if scale < 1 else img.copy()
     background = (background * 0.6 + 255 * 0.4).astype(np.uint8)  # lighter: the outlines stand out
     panels = []
@@ -307,14 +308,13 @@ def draw_layout(path, page, drawn, dataset, row):
     body = np.hstack([panels[0], gap, panels[1]])
     head = caption(body.shape[1], f"{page}  {row.get('verdict') or ''}  {row.get('why') or row.get('shown') or ''}  thin: the same; thick: moved "
                                   "(orange), no counterpart (red); regions purple when not the same")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    cv2.imwrite(path, stack([head, body], max(head.shape[1], body.shape[1])))  # the caption may be the wider
+    write_image(path, stack([head, body], max(head.shape[1], body.shape[1])))  # the caption may be the wider
 
 
 def page_cell(folder, page):
     """A page in the unit's report, linking to its image when written."""
-    png = os.path.join(DIFFER, page + '.png')
-    return f"[`{page}`]({png})" if os.path.exists(os.path.join(folder, png)) else f"`{page}`"
+    img = os.path.join(DIFFER, page + IMAGE_EXT)
+    return f"[`{page}`]({img})" if os.path.exists(os.path.join(folder, img)) else f"`{page}`"
 
 
 # The report

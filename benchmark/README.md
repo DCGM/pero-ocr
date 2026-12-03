@@ -303,15 +303,19 @@ consistency/<base>/
     pages_that_differ*/ what differs on every WARN and HEAVY page (the comparison goes down to pages, no further);
                         they show the pages' content, so they stay with the private records (linked from report.md)
     pages_that_differ/
-      <page>.png        layout: base and new side by side (what did not pass drawn thick); cropper: its changed
+      <page>.jpg        layout: base and new side by side (what did not pass drawn thick); cropper: its changed
                         crops (base, new, where they differ)
     pages_that_differ_in_text/
       <page>.base.txt   OCR, decoder (a page whose text differs): the page's text of base and of new, to compare
       <page>.new.txt    with a diff tool (meld): every line as line_id<TAB>text, the same lines in the same order
     pages_that_differ_in_alto_alignment/
-      <page>.png        OCR, decoder (a page that warns or is HEAVY because of its ALTO words): its words of base
+      <page>.jpg        OCR, decoder (a page that warns or is HEAVY because of its ALTO words): its words of base
                         and new side by side
 ```
+
+The images are JPEG (quality 90). A page is scaled down to 1600 px high, but no further than keeps its median text line
+24 px high, so that the text of a large page (a newspaper) can still be read; no side gets longer than 12000 px
+(`IMAGE_EXT`, `JPEG_QUALITY`, `PANEL_HEIGHT`, `TEXT_HEIGHT`, `PANEL_MAX` in `benchmark/consistency/common.py`).
 
 ### Comparing two engines
 

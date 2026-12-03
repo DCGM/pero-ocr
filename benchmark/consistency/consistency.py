@@ -95,13 +95,13 @@ Writes <new records>/<benchmark>/consistency/<base>/, laid out like the records:
         page_lists.tsv    the same added up over all pages (row `all`, which the unit is judged by) and per page list
         pages_that_differ*/  what differs on every WARN and HEAVY page; they show the pages' content: private
                           records only
-        pages_that_differ/<page>.png   LAYOUT_PARSER: the layout of base and new side by side (what did not pass
+        pages_that_differ/<page>.jpg   LAYOUT_PARSER: the layout of base and new side by side (what did not pass
                           drawn thick); LINE_CROPPER: the changed crops (base, new, the difference marked)
         pages_that_differ_in_text/<page>.base.txt, <page>.new.txt   OCR, DECODER (a page whose text differs): the
                           page's text of each side, to compare with a diff tool (meld): every line as
                           line_id<TAB>text, the same lines in the same order in both (empty: a line only the other
                           side output)
-        pages_that_differ_in_alto_alignment/<page>.png   OCR, DECODER (a page that warns or is HEAVY because of its
+        pages_that_differ_in_alto_alignment/<page>.jpg   OCR, DECODER (a page that warns or is HEAVY because of its
                           ALTO words): its words of base and new side by side
     The comparison goes down to pages, never to lines across a unit: to look closer, compare the two pages directly.
     The folder is written again completely on every run.

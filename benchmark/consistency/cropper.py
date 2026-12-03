@@ -3,7 +3,7 @@ import os
 
 import numpy as np
 
-from common import caption, extreme, fmt_all, ratio, stack, to_bgr
+from common import IMAGE_EXT, caption, extreme, fmt_all, ratio, stack, to_bgr, write_image
 
 STAGES = ('LINE_CROPPER',)
 CROPS = 'crops.png.lmdb'
@@ -141,7 +141,7 @@ class Unit:
 
     def write_page_files(self, folder, row, drawn, reasons):
         """What differs on a page shown (reasons: the measures it is shown for): its changed crops."""
-        draw_crops(os.path.join(folder, DIFFER, row['page']) + '.png', row['page'], drawn, *self.txns, row)
+        draw_crops(os.path.join(folder, DIFFER, row['page']), row['page'], drawn, *self.txns, row)
 
 
 # What differs on a WARN or HEAVY page, next to pages.tsv: an image of its crops. It shows the page's content: only for
@@ -183,14 +183,13 @@ def draw_crops(path, page, drawn, base_txn, new_txn, row):
                           + (f", the first {IMAGE_CROPS} shown" if len(items) > IMAGE_CROPS else '')
                           + f"  rows: base, new, where they differ (red: by more than {CROP_CHANGE_LEVELS} grey levels, "
                             f"dark red: by more than {CROP_CHANGE_LARGE_LEVELS})")
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    cv2.imwrite(path, stack([head] + blocks, max(b.shape[1] for b in [head] + blocks)))
+    write_image(path, stack([head] + blocks, max(b.shape[1] for b in [head] + blocks)))
 
 
 def page_cell(folder, page):
     """A page in the unit's report, linking to its image when written."""
-    png = os.path.join(DIFFER, page + '.png')
-    return f"[`{page}`]({png})" if os.path.exists(os.path.join(folder, png)) else f"`{page}`"
+    img = os.path.join(DIFFER, page + IMAGE_EXT)
+    return f"[`{page}`]({img})" if os.path.exists(os.path.join(folder, img)) else f"`{page}`"
 
 
 # The report

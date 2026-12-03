@@ -117,7 +117,29 @@ def fmt(v, digits=3):
 
 # The pieces of the page images
 
-PANEL_HEIGHT = 1600       # an image of a page: each side scaled to at most this height
+IMAGE_EXT = '.jpg'         # the images of the pages that differ: JPEG, a sixth of PNG's size, the outlines still clear
+JPEG_QUALITY = 90
+PANEL_HEIGHT = 1600        # an image of a page: each side scaled down to this height, never up, ...
+TEXT_HEIGHT = 24           # ... but not so far that its median text line gets below this (px): a large page of small text
+PANEL_MAX = 12000          # ... nor any side longer than this (px): a huge page shrinks its text below TEXT_HEIGHT
+
+
+def panel_scale(img, heights):
+    """The scale of one side of a page's image (img; heights: the heights of its lines or words in px): down to
+    PANEL_HEIGHT, but keeping the median text at least TEXT_HEIGHT high; never above 1 nor making a side longer than
+    PANEL_MAX."""
+    heights = [h for h in heights if h > 0]
+    scale = PANEL_HEIGHT / img.shape[0]
+    if heights:
+        scale = max(scale, TEXT_HEIGHT / float(np.median(heights)))
+    return min(1.0, scale, PANEL_MAX / max(img.shape[:2]))
+
+
+def write_image(path, img):
+    """An image of a page that differs, at path + IMAGE_EXT."""
+    import cv2
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    cv2.imwrite(path + IMAGE_EXT, img, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])
 
 
 def to_bgr(img):
