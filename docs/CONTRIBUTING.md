@@ -155,6 +155,29 @@ in `pyproject.toml`, when another project depends on it (`docs/dependencies.md`)
   3. recompile the lock (`requirements/lock.in`), move or add the bounds with their comments, and regenerate the
      frozen data only if the new environment becomes the basis.
 
+## Comparing results
+
+Whenever you compare what pero-ocr produces (two commits, environments, devices, models or configs, a run before and
+after a change), by hand or with a script of your own, make the runs reproducible; otherwise a difference may come
+from the run, not from what you changed.
+
+- **TorchScript's fuser is always off** while developing and testing, and always when comparing results:
+  `[PAGE_PARSER] TORCHSCRIPT_FUSER = no` in every config you run. With it on (torch's default, and so pero-ocr's) a
+  model's output on the GPU depends on the inputs processed before it in the same process.
+- **The same environment**: the lock (`requirements/lock.txt`), the same GPU model and driver. Another torch, CUDA or
+  cuDNN release changes the outputs slightly (`docs/dependencies.md`), and so does the CPU against the GPU: compare
+  like with like.
+- **The same pages, in the same order, in a new process**: pero-ocr keeps state from one page to the next (`LAYOUT_CNN`
+  adapts its downsample, a decoder with `CARRY_H_OVER` primes a page with the page before; `docs/benchmark.md`, "Every
+  page on its own"), so a page's result depends on the pages processed before it.
+- **The layout breaks ties at random** (issue #100): two runs can number the regions and lines differently and order
+  lines of the same height differently. Seed numpy's and Python's random generators (the benchmark seeds them per
+  page from the page's name), or compare geometry and text rather than ids and order.
+
+The benchmark does all of this for every page (the fuser off, the state reset and the generators seeded before each
+page, the environment recorded and guarded): compare with its records, a free run
+(`--out`) for an experiment, whenever you can (`benchmark/README.md`).
+
 ## The benchmark
 
 The benchmark (`benchmark/`) records what a commit produces, page by page; the GPU tier and the evaluation of
