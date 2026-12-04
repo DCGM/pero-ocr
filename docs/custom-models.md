@@ -188,10 +188,15 @@ recommended way.
   and works for any width; tracing (`torch.jit.trace`) records one run and can fix shapes or branches of it, so use it
   only for a network without control flow that depends on the input, and check the result at several widths.
   Export in `eval()` mode, so that dropout and batch normalisation behave as at inference.
+- **No fixed device.** The network must create every tensor it makes itself on the device of its input
+  (`device=x.device`, or `torch.zeros_like`), never on a fixed one. pero-ocr loads the file onto the chosen device,
+  but a device written into the code stays: a model fixed to `cuda:0` fails on any other GPU (`--device cuda:1`), one
+  fixed to `cpu` on every GPU. Tracing writes the device of the export into the code wherever the traced run created a
+  tensor, e.g. the initial states of an `nn.LSTM`; scripting does not. `check-ocr-model` finds a fixed device.
 - **Two files.** On the GPU, pero-ocr loads the `checkpoint` of the json; on the CPU, the same name with `.cpu`
-  appended (`model.pt.cpu`). A network without device-specific code exports once, and the `.cpu` file is a copy; a
-  half-precision export for the GPU needs a `float32` export for the CPU. Without the `.cpu` file the model cannot
-  run on the CPU (#135).
+  appended (`model.pt.cpu`). A network without device-specific code (no fixed device, above) exports once, and the
+  `.cpu` file is a copy; a half-precision export for the GPU needs a `float32` export for the CPU. Without the `.cpu`
+  file the model cannot run on the CPU (#135).
 - **The torch version.** A TorchScript file loads in the torch that exported it and in newer ones, not in older ones,
   so the torch you export with decides which pero-ocr releases can run the model. Exporting with the torch of the
   current release's lock (`requirements/lock.txt`) is fine. A model that should also run on the legacy release 0.8.0
@@ -264,7 +269,7 @@ It prints one line per check, `PASS`, `WARN` or `FAIL`, and exits with 1 if a ch
   read, which are usually typos.
 - **The files**: the GPU file and the `.cpu` file exist and load, on the CPU and, if there is one, on the GPU (or on
   the devices given with `--device`, e.g. `cpu,cuda:1`, or on a free GPU claimed with `--claim-gpu`), through the
-  same code as in an engine.
+  same code as in an engine; their code fixes no device (the `.cpu` file may fix `cpu`).
 - **The network**: CTC, the shape of `model(x)` (characters + 1 classes, four pixels per position) at several widths;
   transformer, `encode`, `adapt` and `decode_step` and the shape of their result; the values are finite.
 - **The engine** runs on crops of several widths, alone and in batches.

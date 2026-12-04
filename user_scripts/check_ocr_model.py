@@ -9,7 +9,10 @@ Prints one line per check (PASS, WARN, FAIL) and exits with 1 if any check fails
 import argparse
 import json
 import os
+import re
 import sys
+import zipfile
+from collections import Counter
 
 import cv2
 import Levenshtein
@@ -27,6 +30,7 @@ CTC_SUBSAMPLING = 4  # input pixels per output position, assumed for every CTC n
 TRANSFORMER_MIN_WIDTH = 1088  # the transformer engine pads narrower batches to this width (fixed in the code, #141)
 TEST_WIDTHS = (24, 200, 700, 1500)  # widths of the generated test crops, in pixels
 WORST_LINES = 5
+FIXED_DEVICE = re.compile(rb'torch\.device\("([^"]+)"\)')  # a device written into TorchScript code
 
 
 class Report:
@@ -116,6 +120,43 @@ def model_file(json_path, config, device):
     if not os.path.isabs(checkpoint):
         checkpoint = os.path.realpath(os.path.join(os.path.dirname(json_path), checkpoint))
     return checkpoint + '.cpu' if device.type == 'cpu' else checkpoint
+
+
+def fixed_devices(path):
+    """The devices written into the code of a TorchScript file, counted; empty for a file without them or that is not
+    a TorchScript zip (e.g. a state dict). Reads the zip only."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            found = Counter()
+            for name in z.namelist():
+                if '/code/' in name and name.endswith('.py'):
+                    found.update(d.decode() for d in FIXED_DEVICE.findall(z.read(name)))
+            return found
+    except (zipfile.BadZipFile, OSError):
+        return Counter()
+
+
+def check_fixed_device(json_path, config, report):
+    """A model whose code fixes a device (a traced nn.LSTM writes the device of the export into the code of its
+    initial states) fails on every other device: the GPU file with cuda:0 on any GPU but the first visible one, with
+    cpu on every GPU; a .cpu file fixing cpu is fine, pero-ocr runs it only on the CPU."""
+    for device in (torch.device('cuda'), torch.device('cpu')):
+        path = model_file(json_path, config, device)
+        if not os.path.isfile(path):
+            continue
+        fixed = fixed_devices(path)
+        wrong = {d: n for d, n in fixed.items() if device.type == 'cuda' or d != 'cpu'}
+        if wrong:
+            names = ', '.join(f'{d} ({n}x)' for d, n in sorted(wrong.items()))
+            where = 'on every GPU' if 'cpu' in wrong else 'on the CPU and on any GPU but the first visible one'
+            if device.type == 'cpu':
+                where = 'on the CPU'
+            report.fail(f'files: {os.path.basename(path)} fixes the device in its code: {names}; the tensors it '
+                        f'creates stay there, so it fails {where}. Export it so that it creates tensors on the '
+                        f'device of its input (scripting, or device=x.device; a traced nn.LSTM fixes the device of '
+                        f'its initial states)')
+        else:
+            report.ok(f'files: {os.path.basename(path)} follows the device it runs on (no device fixed in its code)')
 
 
 def load_engine(json_path, method, device, report):
@@ -309,6 +350,7 @@ def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None
             report.fail(f'lines: no line images in {lines_path}')
             lines = None
 
+    check_fixed_device(json_path, config, report)
     crops = test_crops(config['line_px_height'])
     results = {}
     for dev in devices(device, claim_gpu, report):

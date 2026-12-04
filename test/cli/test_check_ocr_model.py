@@ -7,6 +7,7 @@ import sys
 
 import cv2
 import pytest
+import torch
 
 from test import tiny_models
 from test.conftest import REPO_DIR
@@ -93,6 +94,32 @@ def test_missing_cpu_file_fails(tmp_path, capsys):
     ok, out = run(json_path, capsys)
     assert not ok
     assert 'the model file model.pt.cpu is missing' in out
+
+
+class TracedLSTM(torch.nn.Module):
+    """A CTC network with an nn.LSTM: traced, it writes the device of the trace into the code of its initial states."""
+
+    def __init__(self, n_outputs):
+        super().__init__()
+        self.lstm = torch.nn.LSTM(3, 4, bidirectional=True)
+        self.out = torch.nn.Linear(8, n_outputs)
+
+    def forward(self, x):
+        frames = torch.nn.functional.avg_pool1d(x.mean(2), 4, 4).permute(2, 0, 1)
+        return self.out(self.lstm(frames)[0]).permute(1, 2, 0)
+
+
+def test_a_model_whose_code_fixes_the_device_fails(tmp_path, capsys):
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    traced = torch.jit.trace(TracedLSTM(len(tiny_models.CHARACTERS) + 1).eval(), torch.rand(2, 3, 40, 64))
+    for name in ('model.pt', 'model.pt.cpu'):
+        traced.save(str(tmp_path / 'ctc' / name))
+    ok, out = run(json_path, capsys)
+    assert not ok
+    assert 'FAIL  files: model.pt fixes the device in its code: cpu (' in out
+    assert 'it fails on every GPU' in out
+    assert 'PASS  files: model.pt.cpu follows the device it runs on' in out  # pero-ocr runs it on the CPU only
+    assert 'cpu: loaded model.pt.cpu' in out  # still checked further: it does run on the CPU
 
 
 def test_more_characters_than_the_model_outputs_fails(tmp_path, capsys):
