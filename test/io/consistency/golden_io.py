@@ -14,7 +14,9 @@ import numpy as np
 import pytest
 
 from pero_ocr.core.layout import ALTOVersion, PAGEVersion, create_ocr_processing_element
-from test.io.reference_layout import build_edge_layout, build_empty_layout, build_reference_layout
+from pero_ocr.music.music_exporter import MusicPageExporter
+from test.io.reference_layout import build_edge_layout, build_empty_layout, build_pianoform_layout, \
+    build_reference_layout
 
 GOLDEN_IO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 MASKED = 'MASKED'
@@ -56,6 +58,16 @@ def _logits_bytes(build):
     return lambda: build().save_logits_bytes(missing_line_logits_ok=True)
 
 
+def _pianoform_musicxml(build):
+    """The piano score MusicPageExporter writes for the pianoform regions of a page, as export_music.py -M does."""
+    def produce():
+        with tempfile.TemporaryDirectory() as tmp:
+            MusicPageExporter(output_folder=tmp, export_musicxml=True).export_page_layout(build(), file_id='page')
+            with open(os.path.join(tmp, 'page.pianoform.musicxml'), encoding='utf-8') as f:
+                return f.read()
+    return produce
+
+
 GOLDEN_IO_FILES = {
     'page_xml/reference_page.2019.xml': _page_xml(build_reference_layout),
     'page_xml/reference_page.2013.xml': _page_xml(build_reference_layout, version=PAGEVersion.PAGE_2013_07_15),
@@ -72,7 +84,9 @@ GOLDEN_IO_FILES = {
     'logits/reference_page.logits': _logits_file(build_reference_layout),
     'logits/reference_page.bytes.logits': _logits_bytes(build_reference_layout),
     'logits/edge_page.bytes.logits': _logits_bytes(build_edge_layout),
+    'music/pianoform_page.pianoform.musicxml': _pianoform_musicxml(build_pianoform_layout),
 }
+XML_EXTENSIONS = ('.xml', '.musicxml')
 
 
 def names_in(format_dir):
@@ -86,7 +100,7 @@ def golden_io_path(name: str) -> str:
 def produce(name: str):
     """The current content of a golden IO file: normalized XML text, or pickle bytes."""
     content = GOLDEN_IO_FILES[name]()
-    return normalize_xml(content) if name.endswith('.xml') else content
+    return normalize_xml(content) if name.endswith(XML_EXTENSIONS) else content
 
 
 # --- comparing ----------------------------------------------------------------------------------------------------
@@ -109,7 +123,7 @@ def check_golden_io(name: str):
     if not os.path.exists(path):
         pytest.fail(f'data/{name} does not exist, create it with: {REGENERATE}')
     actual = produce(name)
-    if name.endswith('.xml'):
+    if name.endswith(XML_EXTENSIONS):
         with open(path, encoding='utf-8') as f:
             expected = normalize_xml(f.read())
         if actual != expected:
