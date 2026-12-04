@@ -77,6 +77,10 @@ class TransformerEngineLineOCR(BaseEngineLineOCR):
             if type(logits) == torch.Tensor:
                 logits = logits.cpu().numpy()
 
+            # One row per decoded symbol: the text of a token model is longer than its symbols, so cutting the rows
+            # of the steps after a line's end by the length of its text would keep them.
+            logits = [line_logits[:len(line_labels)] for line_logits, line_labels in zip(logits, labels)]
+
             decoded = self.decode(labels)
 
         return decoded, logits

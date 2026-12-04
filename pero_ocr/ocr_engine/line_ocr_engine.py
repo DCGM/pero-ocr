@@ -170,7 +170,7 @@ class BaseEngineLineOCR(object):
                             int((self.line_padding_px + lines[ids].shape[1]) // self.net_subsampling)]
 
                     elif self.model_type == "transformer":
-                        all_logit_coords[ids] = [0, len(transcription)]
+                        all_logit_coords[ids] = [0, line_logits.shape[0]]
 
                     if sparse_logits:
                         line_probs = softmax(line_logits, axis=1)
