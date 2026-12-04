@@ -8,8 +8,8 @@ page.
 The page covers the OCR models, CTC and transformer. Layout models and language models will follow (#138); until then
 their interface is in `docs/architecture.md`, "The networks: what a model must provide".
 
-Some requirements below are fixed choices of pero-ocr's code rather than properties a model needs; each names the issue
-that is to make it general (most are collected in #141). Until then, a model has to follow them.
+Some requirements below are fixed choices of pero-ocr's code rather than properties a model needs; #141 collects them,
+to make each general. Until then, a model has to follow them.
 
 ## What a model is
 
@@ -127,8 +127,8 @@ afterwards (`pero_ocr/README.md`).
 - The network returns **logits**: raw scores, before any softmax. pero-ocr turns them into probabilities itself
   (softmax), for the line confidence and the decoder. Returning log-probabilities works the same, with one catch: the
   logits are stored sparse, values whose probability is below 1e-4 are dropped, and a value of exactly 0.0 counts as
-  dropped and is read back as -80 (#96, "Weird behaviour"). A log-probability of a certain character is exactly 0.0,
-  so return the raw scores.
+  dropped and is read back as -80 (#141). A log-probability of a certain character is exactly 0.0, so return the raw
+  scores.
 - The line confidence is computed from the logits (`pero_ocr/core/confidence_estimation.py`), so a model whose scores
   are well calibrated gives useful confidences.
 
@@ -144,11 +144,11 @@ pero-ocr calls the network as `model(x)`, or as `model(x, embed_ids)` when the j
 
 - **Four pixels per output position.** Position `t` covers the columns `4t` to `4t + 3` of `x`, the padding included.
   pero-ocr relies on this to place ALTO words and to cut the padding off the stored logits; a network with another
-  subsampling reads text, but every word position is wrong (#110). Make the network's horizontal subsampling exactly 4
-  and its output length exactly `width / 4`.
+  subsampling reads text, but every word position is wrong (#110, #141). Make the network's horizontal subsampling
+  exactly 4 and its output length exactly `width / 4`.
 - **The blank is the last class**, after all characters.
 - **The input is always `float32`**, also on the GPU: a network exported in half precision must convert it itself
-  (the transformer engine follows the model's dtype instead; #96, "Weird behaviour", on the precision).
+  (the transformer engine follows the model's dtype instead; #141).
 - **Embeddings** (optional): a network trained on many writers or collections can learn an embedding per source,
   chosen by `embed_ids`. `embed_id` in the json is the index to use for every line; `"mean"` takes the last
   embedding of the network's `embeddings_layer` (an `nn.Embedding`), so a network that offers it keeps a general
@@ -195,8 +195,8 @@ recommended way.
 - **The torch version.** A TorchScript file loads in the torch that exported it and in newer ones, not in older ones,
   so the torch you export with decides which pero-ocr releases can run the model. Exporting with the torch of the
   current release's lock (`requirements/lock.txt`) is fine. A model that should also run on the legacy release 0.8.0
-  (torch 2.4.1, `docs/dependencies.md`) has to be exported with torch 2.4.1. torch has deprecated TorchScript;
-  pero-ocr will move away from it (#107), and this page will say how.
+  (torch 2.4.1, `docs/dependencies.md`) has to be exported with torch 2.4.1. TorchScript is the format pero-ocr loads
+  its models in; a change of it would come only with a future release, and this page would say how.
 - **No state between calls.** The text of a line must depend only on that line: the network keeps nothing from one
   call to the next, and the padding does not change what it reads ("What the engine does with the crops", above).
 
@@ -217,8 +217,8 @@ few lines (with no learned weights), and `write_ctc()` and `write_transformer()`
 
 - `checkpoint`: the GPU file, relative to the json's folder; the CPU file is the same name with `.cpu`.
 - `characters`, `line_px_height`: as above. `line_vertical_scale` must be there but is not used; `net_name` must be
-  there and is only a name for an exported model (both could become optional, #96, "Weird behaviour").
-- A transformer adds `"exported": true` (a JSON boolean: a string such as `"false"` counts as true, #96) and usually
+  there and is only a name for an exported model (both could become optional, #141).
+- A transformer adds `"exported": true` (a JSON boolean: a string such as `"false"` counts as true, #141) and usually
   `max_line_width`; a CTC model with embeddings adds `embed_id`.
 
 Every key, with its default: `pero_ocr/README.md`, "The OCR model's json".
