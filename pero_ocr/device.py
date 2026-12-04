@@ -1,5 +1,5 @@
-"""How pero-ocr chooses the torch device it runs on: one definition for the library (PageParser's default) and the
-command-line scripts (parse_folder.py, select_embed_id.py), which take the same options from add_device_arguments().
+"""How pero-ocr chooses the torch devices it runs on: one definition for the library (PageParser's default), the
+command-line scripts (parse_folder.py, select_embed_id.py) and the benchmark (benchmark/infer/infer.py).
 
 The official choices (DeviceChoice, written as torch's device strings; a DeviceSpec adds the GPU number):
 
@@ -11,8 +11,8 @@ Claiming GPUs (claim_gpus) is an extra outside these choices: safe-gpu (``pip in
 GPUs that no process uses, for machines shared with other jobs, and restricts CUDA_VISIBLE_DEVICES to them for the
 rest of the process. It replaces choosing the devices, so it goes only without them.
 
-Everything works on lists of devices (parse_devices, claim_gpus, choose_devices); how many a program uses is its own
-option logic: the scripts run on one device (--device, --claim-gpu), the benchmark (benchmark/infer/infer.py) spreads
+Everything here works on lists of devices (parse_devices, devices_option, claim_gpus, choose_devices), for any number
+of them; how many a program uses is decided by its own options: the scripts run on one device, the benchmark spreads
 its units over several GPUs, each unit in a process that sees one of them (cuda_visible_value).
 """
 import os
@@ -147,22 +147,3 @@ def devices_option(text: str) -> List[DeviceSpec]:
         return parse_devices(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError(str(error)) from None
-
-
-def add_device_arguments(parser):
-    """The device options of the command-line scripts, which run on one device: --device and --claim-gpu (one GPU)."""
-    parser.add_argument('--device', type=devices_option, metavar='{auto,cpu,cuda,cuda:N}',
-                        help='auto (default: the first visible GPU, otherwise the CPU), cpu, cuda (the first visible '
-                             'GPU) or cuda:N (GPU N); GPUs as CUDA_VISIBLE_DEVICES shows them')
-    parser.add_argument('--claim-gpu', action='store_true',
-                        help='claim a GPU that no process uses (safe-gpu: pip install "pero-ocr[safe-gpu]") and run '
-                             'on it; not together with --device')
-    return parser
-
-
-def device_from_arguments(args) -> torch.device:
-    """The device of the parsed options of add_device_arguments(): choose_devices() limited to one device."""
-    devices = choose_devices(args.device, claim=1 if args.claim_gpu else 0)
-    if len(devices) != 1:
-        raise ValueError(f'one device only, not {",".join(str(d) for d in devices)}')
-    return resolve_device(devices[0])

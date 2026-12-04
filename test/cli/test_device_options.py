@@ -39,3 +39,12 @@ def test_claim_gpu_without_safe_gpu_names_the_extra(tmp_path):
     config.write_text('[PARSE_FOLDER]\n')
     result = run_without_safe_gpu('parse_folder.py', '-c', str(config), '--claim-gpu')
     assert result.returncode != 0 and 'pero-ocr[safe-gpu]' in result.stderr
+
+
+@pytest.mark.parametrize('script', SCRIPTS)
+@pytest.mark.parametrize('args, message', [(['--device', 'cuda:0,cuda:1'], 'runs on one device'),
+                                           (['--device', 'cpu', '--claim-gpu'], '--claim-gpu or --device, not both'),
+                                           (['--device', 'gpu'], "unknown device 'gpu'")])
+def test_refuses_what_runs_on_more_or_other_than_one_device(script, args, message):
+    result = run_without_safe_gpu(script, '-c', 'config.ini', *args)
+    assert result.returncode == 2 and message in result.stderr

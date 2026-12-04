@@ -1,6 +1,6 @@
-"""pero_ocr.device: how the torch device is chosen (resolve_device) and the scripts' options for it
-(add_device_arguments). The GPU cases run on any machine: torch's view of the GPUs is replaced."""
-import argparse
+"""pero_ocr.device: how the torch devices are chosen, for any number of them (parse_devices, choose_devices,
+claim_gpus, resolve_device, cuda_visible_value). The GPU cases run on any machine: torch's view of the GPUs is
+replaced. The scripts' options, which allow one device, are tested in test/cli/test_device_options.py."""
 import sys
 import types
 
@@ -119,47 +119,6 @@ def test_claiming_with_a_device_is_refused(fake_safe_gpu, spec):
     with pytest.raises(ValueError, match='not together'):
         dev.choose_devices(dev.parse_devices(spec), claim=1)
     assert fake_safe_gpu == []
-
-
-def parse(*argv):
-    return dev.add_device_arguments(argparse.ArgumentParser()).parse_args(list(argv))
-
-
-def test_the_options_default_to_auto_without_a_claim(gpus):
-    gpus(0)
-    args = parse()
-    assert (args.device, args.claim_gpu) == (None, False)
-    assert dev.device_from_arguments(args) == torch.device('cpu')
-
-
-def test_the_options_reach_resolve_device(gpus, fake_safe_gpu):
-    gpus(2)
-    assert dev.device_from_arguments(parse('--device', 'cuda:1')) == torch.device('cuda:1')
-    assert dev.device_from_arguments(parse('--claim-gpu')) == torch.device('cuda:0') and fake_safe_gpu == [True]
-
-
-def test_the_scripts_run_on_one_device(gpus):
-    gpus(2)
-    with pytest.raises(ValueError, match='one device only'):
-        dev.device_from_arguments(parse('--device', 'cuda:0,cuda:1'))
-
-
-def test_the_scripts_refuse_claiming_with_a_device(gpus, fake_safe_gpu):
-    gpus(1)
-    with pytest.raises(ValueError, match='not together'):
-        dev.device_from_arguments(parse('--device', 'cpu', '--claim-gpu'))
-
-
-def test_an_unknown_device_option_fails_while_parsing(capsys):
-    with pytest.raises(SystemExit):
-        parse('--device', 'gpu')
-    assert "unknown device 'gpu'" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize('argv', [['--gpu-id', '0'], ['--set-gpu']])
-def test_the_old_options_are_gone(argv):
-    with pytest.raises(SystemExit):
-        parse(*argv)
 
 
 def test_device_lists_parse():
