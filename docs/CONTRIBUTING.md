@@ -203,13 +203,25 @@ are and how a benchmark is run; this section says when.
 
 - **A pull request that can influence the benchmark's records** (a change of pero-ocr's code, its dependencies, the
   benchmark or the configs) **is merged only after the GPU tier was run on its last commit**, compared with the
-  records of the target branch:
+  records of the latest release:
   - into `develop`: the **develop tier**, the develop benchmark with its base registry plus the extensions for what
     the change can influence;
   - into `main` (a release, below): always the **official tier**.
 
   A change of documentation or tests only does not need it.
 - **A change pushed after the run that can influence the records needs a new run.**
+- **The base is always the latest release**, for a pull request into `develop` as for a release: the records of the
+  newest release kept in the maintainers' backup. `develop` must never drift from the release unnoticed: compared
+  only with the commit before it, each pull request could add a difference below the tolerances, and their sum would
+  show only at the next release, with no telling where it came from. Compared with the release, every report shows
+  the whole drift so far. Every pull request stands on its own: it fixes, or declares and explains, the differences
+  its report shows. (The first release, with no release before it, is compared with whatever reference fits.)
+- **Run it exactly as `pero-ocr-private` says** (`AGENTS.md`, "Running a benchmark"), step by step, people and
+  agents alike: where the models, benchmarks, registries and the release's records come from, how the copies are
+  checked, how missing base units are computed, which records are kept. **A GPU tier report against anything else
+  than the latest release's records in the backup** (a branch, an earlier develop commit, records of your own,
+  copies not checked against the backup) **is not a GPU tier result and must not be posted as one**; when the
+  procedure cannot be followed, say so in the pull request instead of reporting a verdict.
 - **The result goes into the subsection `GPU tier` of the `Tests` section** (the template has it), filled in by
   whoever ran it: the tier and the registries, a few sentences on the verdicts and the differences (for a FAIL or
   EXPECTED, why the change is right), and the `summary.md` of each consistency report (verdicts and the largest
@@ -225,8 +237,7 @@ are and how a benchmark is run; this section says when.
 
       git push origin <commit>:develop
 
-  The tested commit is then `develop`'s tip, and its records are the base for the next pull request without another
-  run. GitHub marks the pull request as merged by itself. A contributor's branch can be rebased by a maintainer when
+  The tested commit is then `develop`'s tip. GitHub marks the pull request as merged by itself. A contributor's branch can be rebased by a maintainer when
   the pull request allows edits from maintainers.
 - **Otherwise a merge commit**, for a pull request that cannot be fast-forwarded: an old branch whose author cannot
   update it, a rebase that would rewrite work others build on. It is made locally and pushed (GitHub's merge button
@@ -236,7 +247,6 @@ are and how a benchmark is run; this section says when.
       git merge --no-ff origin/<branch>
       git push origin develop
 
-  `develop`'s new tip then has no records of its own; the next GPU tier records them first.
 - `main` is different: it is only ever fast-forwarded (below, "Releases").
 
 ### Branch protection
@@ -272,8 +282,10 @@ release, the tip of `main`, the tag and the official records are the same commit
 2. **Freeze `develop`**: from now until step 5, nothing is merged into it.
 3. **Open a pull request from `develop` into `main`** (`gh pr create --base main --head develop`): the review
    and the record of the release.
-4. **Run the test suite and the official tier on its last commit** and fill in the `Tests` section with its `GPU
-   tier`. The records are kept as `pero-ocr-private` says, once the release is made.
+4. **Run the test suite and the official tier on its last commit** (as `pero-ocr-private` says: the release's
+   records become the base of every tier until the next release, the develop tier included) and fill in the `Tests`
+   section with its `GPU tier`. Once the release is made, its records are copied back to the maintainers' backup
+   (`pero-ocr-private`, `AGENTS.md`): the only records that go there.
 5. **Fast-forward `main` to that commit**, never with GitHub's merge buttons:
 
        git push origin <commit>:main
