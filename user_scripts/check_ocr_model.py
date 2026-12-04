@@ -23,6 +23,7 @@ from pero_ocr.device import claim_gpus, devices_option, parse_devices, resolve_d
 from pero_ocr.model_files import CPU_SUFFIX, cpu_model_path
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
 from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
+from pero_ocr.utils import compose_path
 
 REQUIRED_KEYS = ('checkpoint', 'characters', 'line_px_height', 'line_vertical_scale', 'net_name')
 OPTIONAL_KEYS = ('exported', 'embed_id', 'embed_num', 'max_line_width', 'output_substitution_table')
@@ -121,9 +122,7 @@ def check_json(json_path, method, report):
 def model_file(json_path, config, device):
     """The file pero-ocr loads on ``device`` (pero_ocr.model_files.model_path): the checkpoint (the GPU version) on a GPU,
     the checkpoint + '.cpu' (the CPU version) on the CPU."""
-    checkpoint = config['checkpoint']
-    if not os.path.isabs(checkpoint):
-        checkpoint = os.path.realpath(os.path.join(os.path.dirname(json_path), checkpoint))
+    checkpoint = compose_path(config['checkpoint'], os.path.dirname(json_path))  # relative to the json, as the engines
     return cpu_model_path(checkpoint) if device.type == 'cpu' else checkpoint
 
 

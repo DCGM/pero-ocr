@@ -1,4 +1,4 @@
-from os.path import isabs, join
+from os.path import isabs, join, normpath
 import sys
 import logging
 import subprocess
@@ -22,9 +22,13 @@ except Exception:
 
 
 def compose_path(file_path, reference_path):
+    """``file_path`` resolved against ``reference_path`` (the folder of the config, or of the OCR json for its
+    checkpoint) unless it is absolute; normalised (``a/./b`` -> ``a/b``), without following symlinks, so a model's
+    CPU version (pero_ocr.model_files) is looked for next to the name the config gives. The one place where pero-ocr
+    resolves the paths of its configs."""
     if reference_path and not isabs(file_path):
         file_path = join(reference_path, file_path)
-    return file_path
+    return normpath(file_path)
 
 
 def config_get_list(config, key, fallback=None):

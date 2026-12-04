@@ -142,7 +142,7 @@ def test_checkpoint_path_relative_to_json(tmp_path, cpu, ctc_json):
 def test_cpu_requires_cpu_checkpoint(tmp_path, cpu):
     json_path = tiny_models.write_ctc(str(tmp_path))
     os.remove(os.path.join(str(tmp_path), 'model.pt.cpu'))
-    with pytest.raises(Exception):
+    with pytest.raises(FileNotFoundError, match='has no CPU version'):
         PytorchEngineLineOCR(json_path, cpu)
 
 
