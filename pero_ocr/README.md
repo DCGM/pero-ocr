@@ -70,8 +70,8 @@ The configuration is read with Python's `configparser`:
 - **Model files**: a model runs on a GPU from the file `MODEL_PATH`, `LM` or the OCR json's `checkpoint` names (its GPU
   version), on the CPU from that name with `.cpu` appended (its CPU version), and from nothing else: a model without the
   version for its device fails with an error that says so, a name ending with `.cpu` is refused. An export that runs on
-  both devices is delivered under both names (a copy or a hard link). `LAYOUT_YOLO` is the exception: one file for both
-  devices (`pero_ocr/utils/paths.py`).
+  both devices is delivered under both names (a copy or a hard link). The YOLO detectors of `LAYOUT_YOLO` and
+  `PIANOFORM_MERGER` are the exception: one file for both devices (`pero_ocr/utils/paths.py`).
 - **`CATEGORIES`** limits a section to the lines (or regions) of those categories; not set, or empty, means all. A line
   without a category passes every filter (issue #96).
 
@@ -136,6 +136,27 @@ Regions as boxes from a YOLO detector (ultralytics, which has to be installed).
 | `USE_CPU` | `no` | |
 
 The page's text regions stay; its other regions are replaced by the detected ones.
+
+### `METHOD = PIANOFORM_MERGER`
+
+Piano systems for a music OCR (`pero_ocr/layout_engines/pianoform_systems.py`): every pair of staff regions joined by a
+brace, which a YOLO detector finds (ultralytics, which has to be installed), is replaced by one region of category
+`pianoform` with one line across it. A staff belongs to a brace when its centre lies within the brace box extended by
+30 % of its height up and down. A brace with another number of staves than two is skipped, and so is a staff already
+joined by a more confident brace. The system takes the place of its upper staff among the page's regions.
+
+| option | default | meaning |
+|---|---|---|
+| `MODEL_PATH` | required | the YOLO model of the braces |
+| `DETECTION_THRESHOLD` | required | the detection confidence braces must reach |
+| `IMAGE_SIZE` | the model's | the input size: an integer, or a list `[height, width]` |
+| `STAFF_CATEGORY` | `Notový zápis` | the category of the staff regions |
+| `USE_CPU` | `no` | |
+
+The staves come from an earlier section, e.g. `LAYOUT_YOLO`. The music export (`user_scripts/export_music.py`) joins the
+systems of a page in the order of the regions, so sort the staves before this section (`REGION_SORTER_SMART` with
+`CATEGORIES = ["Notový zápis"]`): the systems overlap a little, and a sorter after it puts them in the wrong order.
+Known limit: staves are paired by their vertical position only, so systems in two columns side by side are not joined.
 
 ### `METHOD = REGION_SORTER_SMART`, `REGION_SORTER_NAIVE`, `REGION_SORTER_TRANSFORMER`
 
@@ -215,6 +236,9 @@ A line that cannot be cropped gets a black crop and a warning.
 | `embed_id` | no | the writing-style embedding to use: its index, or `mean` (the last one) |
 | `embed_num` | no | the number of embeddings; read, not used |
 | `max_line_width` | no | transformer: longer crops are read in overlapping parts of this width (pixels) |
+| `max_decoded_seq_length` | no | transformer: the most symbols decoded for a line, `210` if not given |
+| `token_separator` | no | transformer: the decoded symbols are joined with it, for models whose symbols are tokens of several characters (music in LMX); it must not be empty then, as the empty default stands for a model of single characters. Such lines get no confidence, which is computed per character; the separator is not stored in PAGE XML |
+| `prefix_tokens` | no | exported transformer: symbols of `characters` fed to the decoder before the start token, such as the dataset or direction tokens the model was trained with |
 | `output_substitution_table` | no | a dictionary of substitutions applied to the text (see `SUBSTITUTE_OUTPUT`) |
 
 ## `[DECODER]`

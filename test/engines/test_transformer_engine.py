@@ -83,6 +83,64 @@ def test_decoding_without_end_token_is_bounded(tmp_path, cpu):
     assert logits[0].shape[0] == engine.max_decoded_seq_length
 
 
+def test_json_defaults(engine):
+    assert engine.max_decoded_seq_length == 210
+    assert engine.token_separator == '' and engine.prefix_inds == []
+
+
+def test_max_decoded_seq_length_from_the_json(tmp_path, cpu):
+    json_path = tiny_models.write_transformer(str(tmp_path), stop=False, extra={'max_decoded_seq_length': 7})
+    transcriptions, logits, _ = TransformerEngineLineOCR(json_path, cpu).process_lines([line_image(1)])
+    assert len(transcriptions[0]) == 7 and logits[0].shape[0] == 7
+
+
+def test_token_separator_joins_the_symbols(tmp_path, cpu):
+    """A model whose symbols are tokens of several characters (music in LMX) joins them with the json's
+    token_separator."""
+    json_path = tiny_models.write_transformer(str(tmp_path), extra={'token_separator': '|'})
+    transcriptions, _, _ = TransformerEngineLineOCR(json_path, cpu).process_lines(lines(3, 0, 1))
+    assert transcriptions == ['a|b|c', '', 'a']
+
+
+def test_token_lines_get_one_row_of_logits_per_token(tmp_path, cpu):
+    """The text of a token model is longer than its symbols; the logits still have a row per symbol, not per
+    character of the text, and none for the steps after the end of the line."""
+    json_path = tiny_models.write_transformer(str(tmp_path), extra={'token_separator': '|'})
+    _, logits, coords = TransformerEngineLineOCR(json_path, cpu).process_lines(lines(3, 0, 1))
+    assert [m.shape[0] for m in logits] == [3, 0, 1]
+    assert coords == [[0, 3], [0, 0], [0, 1]]
+
+
+def test_prefix_tokens_are_fed_before_the_start_token(tmp_path, cpu):
+    """Tokens such as the dataset or the direction a model was trained with, from the json's prefix_tokens."""
+    json_path = tiny_models.write_transformer(str(tmp_path), extra={'prefix_tokens': ['d', 'c']})
+    engine = TransformerEngineLineOCR(json_path, cpu)
+    start = [CHARS.index('d'), CHARS.index('c'), engine.sentence_boundary_ind]
+    assert engine.initial_transcriptions(2).tolist() == [start, start]
+
+
+@pytest.mark.parametrize('beam_size', [1, 2])
+def test_prefix_tokens_are_not_part_of_the_transcription(tmp_path, cpu, beam_size):
+    json_path = tiny_models.write_transformer(str(tmp_path), extra={'prefix_tokens': ['d', 'c']})
+    runs = [4, 0, 2]
+    transcriptions, logits, _ = TransformerEngineLineOCR(json_path, cpu, beam_size=beam_size).process_lines(lines(*runs))
+    assert transcriptions == [expected_text(n) for n in runs]
+    assert [m.shape[0] for m in logits] == runs
+
+
+def test_unknown_prefix_token(tmp_path, cpu):
+    json_path = tiny_models.write_transformer(str(tmp_path), extra={'prefix_tokens': ['x']})
+    with pytest.raises(ValueError):
+        TransformerEngineLineOCR(json_path, cpu)
+
+
+def test_prefix_tokens_need_an_exported_model(tmp_path, cpu, monkeypatch):
+    json_path = tiny_models.write_transformer(str(tmp_path), extra={'prefix_tokens': ['d']})
+    monkeypatch.setattr(TransformerEngineLineOCR, 'load_net', lambda self: None)  # the engine stays not exported
+    with pytest.raises(ValueError, match='only for exported transformers'):
+        TransformerEngineLineOCR(json_path, cpu)
+
+
 def test_long_lines_are_split_and_merged(tmp_path, cpu):
     json_path = tiny_models.write_transformer(str(tmp_path), extra={'max_line_width': 256})
     engine = TransformerEngineLineOCR(json_path, cpu)

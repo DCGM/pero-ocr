@@ -6,6 +6,7 @@ This directory checks that pero-ocr keeps **writing** the same files and can sti
 |---|---|
 | `test_pagexml.py`, `test_altoxml.py`, `test_logits.py` | checks: does the current code still produce exactly the committed PAGE XML, ALTO XML and logits? |
 | `test_pagexml_input.py` | check: can the current code still read the committed PAGE XML files back? pero-ocr also takes PAGE XML as input, e.g. `parse_folder.py -x`. |
+| `test_music.py` | check: does the music export still produce exactly the committed MusicXML of piano systems? |
 | `golden_io.py` | what the script and the checks share: `GOLDEN_IO_FILES`, the list of golden IO files and the exporter call that produces each one, plus the comparison code |
 | `data/` | the committed golden IO files |
 | `data/regenerate.py` | the script that recreates `data/` with the current code; all code used only for regenerating is in it |
@@ -36,6 +37,8 @@ The files are grouped by format and named `<page>.<variant>.<extension>`:
 | `reference_page.logits` | `save_logits()`; this is what `parse_folder.py` writes (pickle protocol 4) |
 | `reference_page.bytes.logits` | `save_logits_bytes()` (pickle protocol 5) |
 | `edge_page.bytes.logits` | `save_logits_bytes()` of the edge-case page |
+| **`music/`** | |
+| `pianoform_page.pianoform.musicxml` | `MusicPageExporter(export_musicxml=True).export_page_layout()`; this is what `export_music.py -M` writes for piano systems. MIDI is not kept: music21 writes it differently from release to release |
 | `generated_with.json` | the commit and library versions that produced the files |
 | `regenerate.py` | recreates all of the above |
 
@@ -50,6 +53,9 @@ The pages are designed to cover the features the exporters handle:
 - `reference_page`: two text regions plus one partly outside the page, region type, category and detection confidence, a reading order, coordinates that need rounding and clamping, line heights, a line without text, a hyphenated word split across lines, a non-text category, diacritics, and CTC logits with confidences below 1.
 - `edge_page`: region-level text, an empty transcription, a line without logits, an Arabic line, YOLO-style category regions, and a page name with characters that ALTO has to sanitize.
 - `empty_page`: a page without any region.
+- `pianoform_page`: piano systems as `PIANOFORM_MERGER` and a music OCR leave them: two systems in LMX written by
+  hand (a key, a time, both clefs, a chord, a rest, a tie, a dotted note), a system whose LMX cannot be converted
+  and a staff without a transcription.
 
 Timestamps (`Created`, `LastChange`, `processingDateTime`) change on every run, so they are replaced by `MASKED`, both in the files and when comparing. XML is compared after parsing, so whitespace does not matter. Logits are compared by content (keys, matrix type, dtype, shape, values) and by pickle protocol. The code for this is in `golden_io.py`.
 

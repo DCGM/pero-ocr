@@ -108,6 +108,38 @@ def build_empty_layout() -> PageLayout:
     return PageLayout(id='empty_page.jpg', page_size=(400, 300))
 
 
+# Piano systems in LMX, written by hand (tokens: pero_ocr/music/lmx/linearization/vocabulary.py): a key, a time and
+# both clefs, then a chord, a rest, a tie and a dotted note.
+PIANOFORM_SYSTEMS = [
+    'measure key:fifths:0 time beats:4 beat-type:4 clef:G2 staff:1 clef:F4 staff:2 '
+    'C5 voice:1 half stem:down staff:1 E5 voice:1 half stem:down staff:1 backup whole C3 voice:5 whole staff:2',
+    'measure G4 voice:1 quarter stem:up staff:1 chord B4 voice:1 quarter stem:up staff:1 rest voice:1 quarter staff:1 '
+    'D5 voice:1 quarter stem:down staff:1 tied:start D5 voice:1 quarter stem:down staff:1 tied:stop '
+    'backup whole G2 voice:5 half dot staff:2 rest voice:5 quarter staff:2',
+]
+INVALID_LMX = 'measure nonsense voice:1'
+
+
+def _pianoform_system(region_id, top, lmx):
+    region = RegionLayout(region_id, _box(80, top, 720, top + 200), category='pianoform')
+    line = _line(f'{region_id}-l000', 0, 80, 720, top + 100, lmx, heights=(100, 100), category='pianoform',
+                 with_logits=False)
+    line.token_separator = ' '
+    region.lines = [line]
+    return region
+
+
+def build_pianoform_layout() -> PageLayout:
+    """Piano systems as PIANOFORM_MERGER and a music OCR leave them, in page order: two systems, one whose LMX cannot
+    be converted, and a staff left without a transcription (not part of a system)."""
+    page = PageLayout(id='pianoform_page.jpg', page_size=(1000, 800))
+    staff = RegionLayout('r004', _box(100, 720, 700, 800), category='Notový zápis')
+    staff.lines = [_line('r004-l000', 0, 100, 700, 760, None, heights=(40, 40), category='Notový zápis')]
+    page.regions = [_pianoform_system('r000', 50, PIANOFORM_SYSTEMS[0]), _pianoform_system('r002', 270, INVALID_LMX),
+                    _pianoform_system('r005', 490, PIANOFORM_SYSTEMS[1]), staff]
+    return page
+
+
 def assert_layouts_equal(a: PageLayout, b: PageLayout):
     assert a.id == b.id
     assert a.page_size == b.page_size

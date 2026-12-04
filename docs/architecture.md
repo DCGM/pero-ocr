@@ -140,6 +140,7 @@ decoder works on the logits only: `process_page(page_layout)`).
 |---|---|
 | `LAYOUT_CNN` | the main layout engine: a fully convolutional network (ParseNet) predicts maps of baselines, text heights and region borders; the engine turns them into lines and regions. Options: what to detect (`DETECT_REGIONS`, `DETECT_LINES`), resolution (`DOWNSAMPLE`, `ADAPTIVE_DOWNSAMPLE`, `MAX_MEGAPIXELS`), and refinements (`MERGE_LINES`, `ADJUST_HEIGHTS`, `ADJUST_BASELINES`, `MULTI_ORIENTATION`, ...) |
 | `LAYOUT_YOLO` | regions as boxes from a YOLO detector (ultralytics), typically non-text classes; `LINE_CATEGORIES` makes one line of a box |
+| `PIANOFORM_MERGER` | piano systems for a music OCR: replaces each pair of staff regions joined by a brace, which a YOLO detector finds, with one `pianoform` region with one line across it (`pianoform_systems.py`) |
 | `REGION_SORTER_SMART`, `REGION_SORTER_NAIVE`, `REGION_SORTER_TRANSFORMER` | put the regions in reading order: by their geometry (columns, rows), or with a transformer network |
 | `LINE_POSTPROCESSING` | adjusts the lines in their regions: stretches them to the region border, resamples them, takes heights from the region |
 | `LAYOUT_POSTPROCESSING` | adjusts the regions: retraces them around their lines |
@@ -166,7 +167,8 @@ two engines (`pero_ocr/ocr_engine/`):
   image, which is what ALTO word positions and the language model need.
 - **Transformer** (`METHOD = pytorch_ocr-transformer`, `TransformerEngineLineOCR`): an encoder-decoder that writes the
   text character by character; long lines are read in overlapping parts and joined. Its logits belong to the decoding
-  steps, not to positions in the image.
+  steps, not to positions in the image. A model whose symbols are tokens of several characters (music in LMX) has the
+  json's `token_separator`, which joins them in the text; such lines get no confidence.
 
 Both share `BaseEngineLineOCR` (`line_ocr_engine.py`), which pads and batches the crops by length, calls the network
 and keeps the logits sparse (values with negligible probability are dropped). Line confidences are computed from the
@@ -227,9 +229,9 @@ Every model is loaded in the version for the device it runs on (`pero_ocr/utils/
 the config or json names (its GPU version), on the CPU that name with `.cpu` appended (its CPU version). A model has
 the versions its author delivered; the other device's file is never tried, and a missing version fails with an error
 that says so. A name that itself ends with `.cpu` is refused. An export that runs on both devices is delivered under
-both names (a copy or a hard link). The exception is the YOLO detector (`LAYOUT_YOLO`): an ultralytics `.pt`
-checkpoint holds no code and is always loaded on the CPU in float32 and then moved, so it is one file for both
-devices.
+both names (a copy or a hard link). The exception is the YOLO detector (`LAYOUT_YOLO`, `PIANOFORM_MERGER`): an
+ultralytics `.pt` checkpoint holds no code and is always loaded on the CPU in float32 and then moved, so it is one file
+for both devices.
 
 | engine | called as | input | output |
 |---|---|---|---|

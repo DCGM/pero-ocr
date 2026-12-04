@@ -150,6 +150,29 @@ def region_from_textlines(region_textlines):
     return region_poly
 
 
+def region_from_box(region_id: str, box, category: str, detection_confidence: float = None,
+                    with_line: bool = False) -> RegionLayout:
+    """Rectangular region from a (x_min, y_min, x_max, y_max) box, optionally with one line across the whole box."""
+    x_min, y_min, x_max, y_max = box
+    polygon = np.array([[x_min, y_min], [x_min, y_max], [x_max, y_max], [x_max, y_min], [x_min, y_min]])
+    region = RegionLayout(region_id, polygon, category=category, detection_confidence=detection_confidence)
+
+    if with_line:
+        baseline_y = y_min + (y_max - y_min) / 2
+        baseline = np.array([[x_min, baseline_y], [x_max, baseline_y]])
+        heights = np.floor(np.array([baseline_y - y_min, y_max - baseline_y]))
+        line = TextLine(
+            id=f'{region_id}-l000',
+            index=0,
+            polygon=polygon,
+            baseline=baseline,
+            heights=heights,
+            category=category
+        )
+        region.lines.append(line)
+    return region
+
+
 def get_circumradius(a, b, c):
     '''
     Compute circumradius of a triangle

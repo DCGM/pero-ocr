@@ -26,7 +26,8 @@ from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
 from pero_ocr.utils.paths import compose_path
 
 REQUIRED_KEYS = ('checkpoint', 'characters', 'line_px_height', 'line_vertical_scale', 'net_name')
-OPTIONAL_KEYS = ('exported', 'embed_id', 'embed_num', 'max_line_width', 'output_substitution_table')
+OPTIONAL_KEYS = ('exported', 'embed_id', 'embed_num', 'max_line_width', 'output_substitution_table',
+                 'max_decoded_seq_length', 'token_separator', 'prefix_tokens')
 CTC_BLANK = '​'  # pero-ocr's name of the CTC blank: a character of the model must not be it (#141)
 CTC_SUBSAMPLING = 4  # input pixels per output position, assumed for every CTC network (#110)
 TRANSFORMER_MIN_WIDTH = 1088  # the transformer engine pads narrower batches to this width (fixed in the code, #141)
@@ -231,7 +232,7 @@ def check_transformer_network(engine, config, device, report):
         return
     dtype = next(iter(state.values())).dtype
     x = torch.rand(2, 3, height, TRANSFORMER_MIN_WIDTH, device=device).to(dtype)
-    prefix = torch.full((2, 1), len(config['characters']), dtype=torch.long, device=device)
+    prefix = engine.initial_transcriptions(2)
     try:
         with torch.no_grad():
             encoded = engine.net.adapt(engine.net.encode(x))
