@@ -106,9 +106,9 @@ do the same:
 - The values are divided by 255: the network gets floats from 0 to 1.
 - CTC: a batch wider than 3840 px is cut to 3840 px (the engine prints a warning), so the end of a very long line is
   lost (#141).
-- Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle (#141). Lines
-  wider than `max_line_width` (json) are split into parts of that width, overlapping by a quarter of it, the parts are
-  read separately and their texts are joined where they overlap best.
+- Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle (#141).
+  Lines wider than `max_line_width` (json) are split into parts of that width, overlapping by a quarter of it, the
+  parts are read separately and their texts are joined where they overlap best.
 
 A model that reads a line differently depending on the black margin on its right reads it differently depending on the
 other lines of the page. Train with a black margin of varying width on the right (and 32 px on the left), so the
@@ -173,8 +173,8 @@ The output classes after the characters:
 
 pero-ocr writes the best symbol at every step (or keeps several hypotheses with `BEAM_SIZE`). It stops when every
 line of the batch has ended, or after 210 steps: the text of one line, or of one part of a split line, is cut after 210
-characters, so set `max_line_width` so that a part never holds more (the limit is fixed in the code, #141). A part is also what the model should have been
-trained on: lines up to `max_line_width` pixels wide.
+characters, so set `max_line_width` so that a part never holds more (the limit is fixed in the code, #141). A part is
+also what the model should have been trained on: lines up to `max_line_width` pixels wide.
 
 The module must have at least one parameter or buffer, from which pero-ocr takes the dtype.
 
