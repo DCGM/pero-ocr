@@ -110,6 +110,15 @@ def test_token_separator_refuses_max_line_width(tmp_path, cpu):
         TransformerEngineLineOCR(json_path, cpu)
 
 
+def test_token_lines_get_one_row_of_logits_per_token(tmp_path, cpu):
+    """The text of a token model is longer than its symbols; the logits still have a row per symbol, not per
+    character of the text, and none for the steps after the end of the line."""
+    json_path = tiny_models.write_transformer(str(tmp_path), extra={'token_separator': '|'})
+    _, logits, coords = TransformerEngineLineOCR(json_path, cpu).process_lines(lines(3, 0, 1))
+    assert [m.shape[0] for m in logits] == [3, 0, 1]
+    assert coords == [[0, 3], [0, 0], [0, 1]]
+
+
 def test_prefix_tokens_are_fed_before_the_start_token(tmp_path, cpu):
     """Tokens such as the dataset or the direction a model was trained with, from the json's prefix_tokens."""
     json_path = tiny_models.write_transformer(str(tmp_path), extra={'prefix_tokens': ['d', 'c']})
