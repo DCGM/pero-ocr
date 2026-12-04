@@ -15,7 +15,7 @@ import sys
 from sklearn.cluster import KMeans
 
 from pero_ocr.core.layout import PageLayout
-from pero_ocr.device import DeviceSpec, claim_gpus, devices_option, resolve_device
+from pero_ocr.device import DeviceChoice, claim_gpus, devices_option, resolve_device
 from pero_ocr.document_ocr.page_parser import PageParser
 from pero_ocr.utils import compose_path
 
@@ -34,7 +34,7 @@ def parse_arguments():
                                                                           'cluster randomly, instead pick the nearest'
                                                                           'to the cluster center.')
     parser.add_argument('--representative-embed-ids', type=str, help='Clustering is not performed.')
-    parser.add_argument('--device', type=devices_option, metavar='{auto,cpu,cuda,cuda:N}',
+    parser.add_argument('--device', type=devices_option, default='auto', metavar='{auto,cpu,cuda,cuda:N}',
                         help='auto (default: the first visible GPU, otherwise the CPU), cpu, cuda (the first visible '
                              'GPU) or cuda:N (GPU N); GPUs as CUDA_VISIBLE_DEVICES shows them (pero_ocr/device.py)')
     parser.add_argument('--claim-gpu', action='store_true',
@@ -42,9 +42,9 @@ def parse_arguments():
                              'on it; not together with --device')
     parser.add_argument('--out', type=str)
     args = parser.parse_args()
-    if args.device is not None and len(args.device) > 1:
+    if len(args.device) > 1:
         parser.error('--device: select_embed_id.py runs on one device')
-    if args.claim_gpu and args.device is not None:
+    if args.claim_gpu and args.device[0].choice is not DeviceChoice.AUTO:
         parser.error('--claim-gpu or --device, not both')
     return args
 
@@ -55,7 +55,7 @@ def main():
     config = configparser.ConfigParser()
     config.read(args.config)
 
-    devices = claim_gpus(1) if args.claim_gpu else (args.device or [DeviceSpec()])  # one: checked with the options
+    devices = claim_gpus(1) if args.claim_gpu else args.device  # one device, checked with the options
     device = resolve_device(devices[0])
     page_parser = PageParser(config, config_path=os.path.dirname(args.config), device=device)
     page_parser.ocr.ocr_engine.batch_size = args.batch_size

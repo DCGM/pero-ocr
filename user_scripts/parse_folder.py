@@ -17,7 +17,7 @@ from multiprocessing import Pool
 
 from pero_ocr import utils  # noqa: F401 -- there is code executed upon import here.
 from pero_ocr.core.layout import PageLayout
-from pero_ocr.device import DeviceSpec, claim_gpus, devices_option, resolve_device
+from pero_ocr.device import DeviceChoice, claim_gpus, devices_option, resolve_device
 from pero_ocr.document_ocr.page_parser import PageParser
 
 
@@ -43,7 +43,7 @@ def parse_arguments():
 
     parser.add_argument('--word-splitters', default=None, type=str, help='Word splitters for ALTO XML export.')
 
-    parser.add_argument('--device', type=devices_option, metavar='{auto,cpu,cuda,cuda:N}',
+    parser.add_argument('--device', type=devices_option, default='auto', metavar='{auto,cpu,cuda,cuda:N}',
                         help='auto (default: the first visible GPU, otherwise the CPU), cpu, cuda (the first visible '
                              'GPU) or cuda:N (GPU N); GPUs as CUDA_VISIBLE_DEVICES shows them (pero_ocr/device.py)')
     parser.add_argument('--claim-gpu', action='store_true',
@@ -52,9 +52,9 @@ def parse_arguments():
 
     parser.add_argument('--process-count', type=int, default=1, help='Number of parallel processes (this works mostly only for line cropping and it probably fails and crashes for most other uses cases).')
     args = parser.parse_args()
-    if args.device is not None and len(args.device) > 1:
+    if len(args.device) > 1:
         parser.error('--device: parse_folder.py runs on one device')
-    if args.claim_gpu and args.device is not None:
+    if args.claim_gpu and args.device[0].choice is not DeviceChoice.AUTO:
         parser.error('--claim-gpu or --device, not both')
     return args
 
@@ -273,7 +273,7 @@ def main():
     setup_logging(config['PARSE_FOLDER'])
     logger = logging.getLogger()
 
-    devices = claim_gpus(1) if args.claim_gpu else (args.device or [DeviceSpec()])  # one: checked with the options
+    devices = claim_gpus(1) if args.claim_gpu else args.device  # one device, checked with the options
     device = resolve_device(devices[0])
 
     page_parser = PageParser(config, config_path=os.path.dirname(config_path), device=device)
