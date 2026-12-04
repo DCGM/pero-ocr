@@ -141,7 +141,7 @@ import threading
 import time
 import zipfile
 
-from pero_ocr.device import DeviceChoice, DeviceSpec, claim_gpus, cuda_visible_value, parse_devices
+from pero_ocr.device import DeviceChoice, DeviceSpec, choose_devices, cuda_visible_value, devices_option
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(1, os.path.dirname(HERE))  # benchmark/: records.py
@@ -291,28 +291,20 @@ def environment():
 DEFAULT_DEVICE = DeviceSpec(DeviceChoice.CUDA)  # --device: the first GPU this process sees
 
 
-def device_list(text):
+def gpu_list(text):
     """--device and --decoder-device: GPUs only."""
-    try:
-        specs = parse_devices(text)
-    except ValueError as e:
-        raise argparse.ArgumentTypeError(str(e)) from None
+    specs = devices_option(text)
     if any(d.choice is not DeviceChoice.CUDA for d in specs):
         raise argparse.ArgumentTypeError(f'the benchmark runs on GPUs: cuda or cuda:N, not {text!r}')
     return specs
 
 
 def unit_gpus(args):
-    """The CUDA_VISIBLE_DEVICES values of the unit processes: of the layout and OCR units and of the decoder units
-    ([None]: the unit processes keep this process's CUDA_VISIBLE_DEVICES and run on its first GPU; only without
-    --device, --decoder-device and --claim-gpus). --device cuda:N counts among the GPUs
-    this process sees (pero_ocr/device.py); --claim-gpus N claims N free GPUs with safe-gpu, held until the run ends."""
+    """The CUDA_VISIBLE_DEVICES values of the unit processes, of the layout and OCR units and of the decoder units:
+    the GPUs of --device (numbered among the GPUs this process sees, pero_ocr/device.py) or the N GPUs --claim-gpus N
+    claims with safe-gpu, held until the run ends."""
     try:
-        if args.claim_gpus is not None:
-            gpus = claim_gpus(args.claim_gpus)
-        else:
-            explicit = args.device != [DEFAULT_DEVICE] or args.decoder_device is not None
-            gpus = [cuda_visible_value(d) for d in args.device] if explicit else [None]
+        gpus = [cuda_visible_value(d) for d in choose_devices(args.device, args.claim_gpus or 0, DEFAULT_DEVICE)]
         decoder_gpus = gpus if args.decoder_device is None else [cuda_visible_value(d) for d in args.decoder_device]
     except (RuntimeError, ValueError) as e:
         sys.exit(str(e))
@@ -710,8 +702,7 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
         return units[uid].done()
 
     def gpu_for(unit):
-        """The GPU the unit can start on now (None: the GPU the process sees by default), or False when there is
-        none."""
+        """The GPU the unit can start on now (its CUDA_VISIBLE_DEVICES value), or False when there is none."""
         if unit.stage == 'DECODER':
             if sum(running_decoders.values()) >= args.decoder_jobs:
                 return False
@@ -748,7 +739,7 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
                     while mem_available_gb() < args.min_free_gb:
                         time.sleep(30)
                     name = unit.id.replace('/', '__')
-                    logger.info(f'start {dataset.name}: {unit.id}' + ('' if gpu is None else f' on GPU {gpu}'))
+                    logger.info(f'start {dataset.name}: {unit.id} on GPU {gpu}')
                     # one log per unit, every attempt appended (a resumed unit keeps the log of the attempt that
                     # crashed or was stopped), each between a header and a footer line
                     cmd = base + ['--units', unit.id]
@@ -756,7 +747,7 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
                     log.write(f'===== {utc_now()} start: holds {len(unit.recorded() & unit.wanted)} of its '
                               f'{len(unit.wanted)} pages; GPU {gpu}; {shlex.join(cmd)}\n')
                     log.flush()
-                    env = None if gpu is None else dict(os.environ, CUDA_VISIBLE_DEVICES=gpu)
+                    env = dict(os.environ, CUDA_VISIBLE_DEVICES=gpu)
                     proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
                                             env=env, preexec_fn=lambda: os.nice(10))
                     if unit.stage == 'DECODER':
@@ -813,7 +804,7 @@ def main():
     p.add_argument('--decoder-jobs', type=int, default=10,
                    help='decoder units running at the same time, in all (about one CPU core each, and their LM keeps '
                         'a GPU busy: one GPU serves about two at full speed)')
-    p.add_argument('--device', type=device_list, default=[DEFAULT_DEVICE], metavar='cuda|cuda:N[,cuda:M...]',
+    p.add_argument('--device', type=gpu_list, metavar='cuda|cuda:N[,cuda:M...]',
                    help='the GPUs to spread the layout and OCR units over, e.g. cuda:0,cuda:2, numbered among the GPUs '
                         'this process sees (CUDA_VISIBLE_DEVICES), as in parse_folder.py; each unit process sees only '
                         'its GPU. Default cuda: every unit on the first GPU this process sees. The benchmark runs on '
@@ -822,7 +813,7 @@ def main():
                    help='instead of --device: claim N GPUs nobody runs anything on (safe-gpu: pip install '
                         '"pero-ocr[safe-gpu]") and run on them, held until the run ends; fails when fewer are free. '
                         '--device runs on the given GPUs, used by others or not')
-    p.add_argument('--decoder-device', type=device_list, metavar='cuda|cuda:N[,cuda:M...]',
+    p.add_argument('--decoder-device', type=gpu_list, metavar='cuda|cuda:N[,cuda:M...]',
                    help='the GPUs to spread the decoder units over, like --device (default: the GPUs of --device or '
                         '--claim-gpus)')
     p.add_argument('--crop-workers', type=int, default=3)
@@ -897,22 +888,19 @@ def main():
     if args.keep_torchscript_fuser and not args.out:
         sys.exit('--keep-torchscript-fuser: only in a free run (--out); official runs are made with the fuser off')
 
-    if args.claim_gpus is not None:
-        if args.device != [DEFAULT_DEVICE]:
-            sys.exit('--claim-gpus or --device, not both')
-        if args.claim_gpus < 1:
-            sys.exit('--claim-gpus must be at least 1')
+    if args.claim_gpus is not None and args.claim_gpus < 1:
+        sys.exit('--claim-gpus must be at least 1')
     if args.exact:
         # a unit process: it runs its units on its one GPU
-        if len(args.device) > 1 or args.claim_gpus is not None or args.decoder_device:
+        if (args.device and len(args.device) > 1) or args.claim_gpus is not None or args.decoder_device:
             sys.exit('--exact runs on one GPU: one --device, no --claim-gpus or --decoder-device')
-        common.DEVICE = str(args.device[0])
+        common.DEVICE = str((args.device or [DEFAULT_DEVICE])[0])
         gpus = []
     elif args.list:
         gpus = []
     else:
         args.unit_gpus = unit_gpus(args)
-        gpus = [g for g in dict.fromkeys(args.unit_gpus[0] + args.unit_gpus[1]) if g is not None]
+        gpus = list(dict.fromkeys(args.unit_gpus[0] + args.unit_gpus[1]))
     if gpus:
         # this process sees the first GPU the units run on: the GPU recorded in environment.json, and the one a run
         # without unit processes (run_inline) uses, as its cuda

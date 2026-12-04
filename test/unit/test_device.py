@@ -92,24 +92,33 @@ def fake_safe_gpu(monkeypatch):
     return claims
 
 
-def test_claim_gpu_claims_with_safe_gpu_and_runs_on_the_claimed_gpu(gpus, fake_safe_gpu):
-    gpus(1)
-    assert dev.resolve_device(claim_gpu=True) == torch.device('cuda')
+def test_claim_gpus_returns_the_claimed_gpus_as_this_process_sees_them(fake_safe_gpu):
+    assert dev.claim_gpus(2) == [dev.DeviceSpec(dev.DeviceChoice.CUDA, 0), dev.DeviceSpec(dev.DeviceChoice.CUDA, 1)]
     assert fake_safe_gpu == [True]
 
 
-@pytest.mark.parametrize('spec', ['cpu', 'cuda', 'cuda:0'])
-def test_claim_gpu_with_an_explicit_device_is_refused(gpus, fake_safe_gpu, spec):
-    gpus(1)
-    with pytest.raises(ValueError, match='not together'):
-        dev.resolve_device(spec, claim_gpu=True)
-    assert fake_safe_gpu == []
-
-
-def test_claim_gpu_without_safe_gpu_names_the_extra(monkeypatch):
+def test_claim_gpus_without_safe_gpu_names_the_extra(monkeypatch):
     monkeypatch.setitem(sys.modules, 'safe_gpu', None)  # import fails as if it were not installed
     with pytest.raises(RuntimeError, match=r'pero-ocr\[safe-gpu\]'):
-        dev.resolve_device(claim_gpu=True)
+        dev.claim_gpus(1)
+
+
+def test_choose_devices_gives_the_devices_or_the_default():
+    two = dev.parse_devices('cuda:0,cuda:1')
+    assert dev.choose_devices(two) == two
+    assert dev.choose_devices() == [dev.DeviceSpec()]
+    assert dev.choose_devices(default=dev.DeviceSpec(dev.DeviceChoice.CUDA)) == [dev.DeviceSpec(dev.DeviceChoice.CUDA)]
+
+
+def test_choose_devices_claims_n_gpus(fake_safe_gpu):
+    assert dev.choose_devices(claim=3) == dev.parse_devices('cuda:0,cuda:1,cuda:2') and fake_safe_gpu == [True]
+
+
+@pytest.mark.parametrize('spec', ['auto', 'cpu', 'cuda', 'cuda:0'])
+def test_claiming_with_a_device_is_refused(fake_safe_gpu, spec):
+    with pytest.raises(ValueError, match='not together'):
+        dev.choose_devices(dev.parse_devices(spec), claim=1)
+    assert fake_safe_gpu == []
 
 
 def parse(*argv):
@@ -119,14 +128,26 @@ def parse(*argv):
 def test_the_options_default_to_auto_without_a_claim(gpus):
     gpus(0)
     args = parse()
-    assert (args.device, args.claim_gpu) == (dev.DeviceSpec(dev.DeviceChoice.AUTO), False)
+    assert (args.device, args.claim_gpu) == (None, False)
     assert dev.device_from_arguments(args) == torch.device('cpu')
 
 
 def test_the_options_reach_resolve_device(gpus, fake_safe_gpu):
     gpus(2)
     assert dev.device_from_arguments(parse('--device', 'cuda:1')) == torch.device('cuda:1')
-    assert dev.device_from_arguments(parse('--claim-gpu')) == torch.device('cuda') and fake_safe_gpu == [True]
+    assert dev.device_from_arguments(parse('--claim-gpu')) == torch.device('cuda:0') and fake_safe_gpu == [True]
+
+
+def test_the_scripts_run_on_one_device(gpus):
+    gpus(2)
+    with pytest.raises(ValueError, match='one device only'):
+        dev.device_from_arguments(parse('--device', 'cuda:0,cuda:1'))
+
+
+def test_the_scripts_refuse_claiming_with_a_device(gpus, fake_safe_gpu):
+    gpus(1)
+    with pytest.raises(ValueError, match='not together'):
+        dev.device_from_arguments(parse('--device', 'cpu', '--claim-gpu'))
 
 
 def test_an_unknown_device_option_fails_while_parsing(capsys):
@@ -139,10 +160,6 @@ def test_an_unknown_device_option_fails_while_parsing(capsys):
 def test_the_old_options_are_gone(argv):
     with pytest.raises(SystemExit):
         parse(*argv)
-
-
-def test_claim_gpus_returns_the_claimed_gpus(fake_safe_gpu):
-    assert dev.claim_gpus(2) == ['3', '4'] and fake_safe_gpu == [True]
 
 
 def test_device_lists_parse():
