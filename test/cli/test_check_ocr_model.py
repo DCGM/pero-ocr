@@ -60,6 +60,15 @@ def test_a_transformer_passes(tmp_path, capsys):
     assert 'encode, adapt and decode_step return [lines, 8]' in out
 
 
+def test_a_transformer_of_tokens_passes(tmp_path, capsys):
+    """The json keys of a model of tokens (music in LMX) are known, and decode_step gets its prefix tokens first."""
+    json_path = tiny_models.write_transformer(str(tmp_path / 'tr'), extra={
+        'token_separator': ' ', 'prefix_tokens': ['d'], 'max_decoded_seq_length': 300})
+    ok, out = run(json_path, capsys, method='transformer')
+    assert ok, out
+    assert 'FAIL' not in out and 'WARN' not in out
+
+
 def test_cer_on_line_images(tmp_path, capsys, lines):
     listing, folder = lines
     ok, out = run(tiny_models.write_ctc(str(tmp_path / 'ctc')), capsys, lines_path=listing, images_dir=folder)
