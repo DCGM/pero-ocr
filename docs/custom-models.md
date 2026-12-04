@@ -3,7 +3,7 @@
 For whoever trains an OCR model and wants pero-ocr to run it: what the model gets as input, how pero-ocr calls it and
 reads its output, how to export and describe it, and how to check that pero-ocr can run it. pero-ocr is the inference
 package only; it has no training code, and any framework can train the model as long as the result follows this
-page.
+page. A public training repository that does it is planned (#142).
 
 The page covers the OCR models, CTC and transformer. Layout models and language models will follow (#138); until then
 their interface is in `docs/architecture.md`, "The networks: what a model must provide".
