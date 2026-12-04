@@ -38,7 +38,7 @@ Each `data/<engine>/` holds:
 | `output.npz` | what the engine returned for that input, when the data was frozen |
 | `generated_with.json` | the commit and the versions of Python, torch, numpy, opencv, scipy and shapely that produced the data (data frozen before shapely was recorded lacks it) |
 
-Every config names its model `model.pt`. The checks run on CPU, which loads the CPU version of a model, its name with `.cpu` appended (`pero_ocr/device.py`, `model_path`), so every frozen model is `model.pt.cpu` (`regenerate.py` deletes the `model.pt` that `test/tiny_models.py` writes next to it).
+Every config names its model `model.pt`. The checks run on CPU, which loads the CPU version of a model, its name with `.cpu` appended (`pero_ocr/model_files.py`, `model_path`), so every frozen model is `model.pt.cpu` (`regenerate.py` deletes the `model.pt` that `test/tiny_models.py` writes next to it).
 
 ## How outputs are compared
 

@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from pero_ocr.core.layout import PageLayout
-from pero_ocr.device import model_path
+from pero_ocr.model_files import model_path
 from pero_ocr.utils import compose_path
 from typing import Tuple, List
 

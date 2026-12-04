@@ -19,7 +19,8 @@ import Levenshtein
 import numpy as np
 import torch
 
-from pero_ocr.device import CPU_SUFFIX, claim_gpus, cpu_model_path, devices_option, parse_devices, resolve_device
+from pero_ocr.device import claim_gpus, devices_option, parse_devices, resolve_device
+from pero_ocr.model_files import CPU_SUFFIX, cpu_model_path
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
 from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
 
@@ -118,7 +119,7 @@ def check_json(json_path, method, report):
 
 
 def model_file(json_path, config, device):
-    """The file pero-ocr loads on ``device`` (pero_ocr.device.model_path): the checkpoint (the GPU version) on a GPU,
+    """The file pero-ocr loads on ``device`` (pero_ocr.model_files.model_path): the checkpoint (the GPU version) on a GPU,
     the checkpoint + '.cpu' (the CPU version) on the CPU."""
     checkpoint = config['checkpoint']
     if not os.path.isabs(checkpoint):

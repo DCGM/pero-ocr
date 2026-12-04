@@ -288,7 +288,7 @@ class _LanguageModelParts:
 
 def _save_script(module: nn.Module, path: str) -> str:
     """Save as torchscript under both versions' names: the GPU version ``path`` and the CPU version ``path.cpu``
-    (pero_ocr.device.model_path); the stand-ins run on either device."""
+    (pero_ocr.model_files.model_path); the stand-ins run on either device."""
     scripted = torch.jit.script(module.eval())
     scripted.save(path)
     shutil.copyfile(path, path + '.cpu')
@@ -361,7 +361,7 @@ def write_lm(directory: str, characters=CHARACTERS) -> str:
     parts = _LanguageModelParts(TinyLMModel(len(vocab_list)).eval(), TinyLMDecoder(preferences).eval(), vocab)
     path = os.path.join(directory, 'model.pt')
     torchscript_export(parts, path)
-    shutil.copyfile(path, path + '.cpu')  # the CPU version (pero_ocr.device.model_path)
+    shutil.copyfile(path, path + '.cpu')  # the CPU version (pero_ocr.model_files.model_path)
     return path
 
 

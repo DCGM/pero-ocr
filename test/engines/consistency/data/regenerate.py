@@ -495,7 +495,7 @@ def regenerate(name, outputs_only):
         if name in MODELS:
             MODELS[name](directory)
             # every config names model.pt; the checks run on the CPU, which loads its CPU version model.pt.cpu
-            # (pero_ocr.device.model_path), so the GPU version the writer saves next to it is not kept
+            # (pero_ocr.model_files.model_path), so the GPU version the writer saves next to it is not kept
             os.remove(os.path.join(directory, 'model.pt'))
         inputs, params = INPUTS[name]()
         frozen_engines.save_input(directory, inputs, params)

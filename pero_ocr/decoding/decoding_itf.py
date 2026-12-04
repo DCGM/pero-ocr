@@ -8,7 +8,7 @@ from torch.nn import functional as F
 
 from brnolm.language_models import language_model
 
-from pero_ocr.device import model_path
+from pero_ocr.model_files import model_path
 from pero_ocr.utils import compose_path
 from .decoders import GreedyDecoder, CTCPrefixLogRawNumpyDecoder, BLANK_SYMBOL
 from .lm_wrapper import LMWrapper
@@ -26,7 +26,7 @@ def get_ocr_charset(fn):
 
 
 def construct_lm(path, config_path='', *, device):
-    """The language model ``path`` in the version for ``device`` (pero_ocr.device.model_path: ``path`` on a GPU,
+    """The language model ``path`` in the version for ``device`` (pero_ocr.model_files.model_path: ``path`` on a GPU,
     ``path.cpu`` on the CPU), loaded on the CPU; LMWrapper moves it to ``device``."""
     path = model_path(compose_path(path, config_path), device, model=f'language model {path}')
     try:

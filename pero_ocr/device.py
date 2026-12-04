@@ -11,13 +11,6 @@ Claiming GPUs (claim_gpus) is an extra outside these choices: safe-gpu (``pip in
 GPUs that no process uses, for machines shared with other jobs, and restricts CUDA_VISIBLE_DEVICES to them for the
 rest of the process. It replaces choosing the devices: a program's options take either.
 
-The file of a model for a device (model_path): the GPU version is the file a config or json names, the CPU version
-that name with ``.cpu`` appended; a model has the versions its author delivered, and pero-ocr loads only the one for the
-device it runs on, never the other (a model without the version fails clearly). An export that runs on both devices is
-delivered under both names (a copy or a hard link). The one exception: YOLO models (LAYOUT_YOLO) are one file for both
-devices, since an ultralytics .pt checkpoint holds no code and is always loaded on the CPU in float32 and then moved,
-so it runs on either device.
-
 Everything here works on lists of devices (parse_devices, devices_option, claim_gpus), for any number
 of them; how many a program uses is decided by its own options: the scripts run on one device, the benchmark spreads
 its units over several GPUs, each unit in a process that sees one of them (cuda_visible_value).
@@ -33,8 +26,7 @@ import torch
 
 logger = logging.getLogger(__name__)
 
-CPU_SUFFIX = '.cpu'  # the CPU version of a model: the name of its GPU version with this appended
-_auto_on_cpu = False  # the last resolve_device() was auto and found no GPU (model_path warns then)
+_auto_on_cpu = False  # the last resolve_device() was auto and found no GPU
 
 
 class DeviceChoice(str, enum.Enum):
@@ -92,34 +84,10 @@ def resolve_device(device: Union[DeviceSpec, DeviceChoice, str, None] = None) ->
     return chosen
 
 
-def cpu_model_path(path: str) -> str:
-    """The name of the CPU version of the model whose GPU version is ``path``."""
-    return path + CPU_SUFFIX
-
-
-def model_path(path: str, device: torch.device, model: str = 'model') -> str:
-    """The file of the model named ``path`` (its GPU version) to load on ``device``: ``path`` on a GPU, its CPU
-    version (``path.cpu``) on the CPU. Strict: never the other device's file. Fails clearly when ``path`` itself ends
-    with ``.cpu`` (the CPU version is named only by appending it) or when the version for the device is missing.
-    Warns when a model with a GPU version runs on the CPU because --device auto found no GPU. ``model`` names the
-    model in the messages."""
-    if path.endswith(CPU_SUFFIX):
-        raise ValueError(f'{model}: {path} ends with {CPU_SUFFIX!r}; name the GPU version of the model, the CPU '
-                         f'version is that name with {CPU_SUFFIX!r} appended')
-    gpu, cpu = path, cpu_model_path(path)
-    if torch.device(device).type == 'cpu':
-        if not os.path.isfile(cpu):
-            raise FileNotFoundError(
-                f'{model} has no CPU version ({cpu}): run it on a GPU, or deliver a CPU version (an export that runs '
-                f'on both devices: a copy or a hard link of {os.path.basename(gpu)} named {os.path.basename(cpu)})')
-        if _auto_on_cpu and os.path.isfile(gpu):
-            logger.warning(f'{model} runs on the CPU although it has a GPU version: --device auto found no GPU '
-                           f'(a service should run with --device cuda, which fails instead)')
-        return cpu
-    if not os.path.isfile(gpu):
-        hint = f'; it has a CPU version ({os.path.basename(cpu)}): run it on the CPU' if os.path.isfile(cpu) else ''
-        raise FileNotFoundError(f'{model} has no GPU version ({gpu}){hint}')
-    return gpu
+def auto_fell_back_to_cpu() -> bool:
+    """Whether the last resolve_device() was auto and, finding no GPU, chose the CPU (pero_ocr.model_files warns then
+    for a model that has a GPU version)."""
+    return _auto_on_cpu
 
 
 def _spec(device) -> DeviceSpec:
