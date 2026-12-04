@@ -135,18 +135,17 @@ def test_regions_beyond_max_bbox_count_keep_their_order(region_sorter_path):
 
 # --- model files --------------------------------------------------------------------------------------------------
 
-def test_on_cpu_the_cpu_model_file_is_loaded(region_sorter_path, tmp_path):
-    """On CPU, 'cuda' in the file name is replaced by 'cpu': the config names model-cuda.pt, model-cpu.pt is loaded."""
-    shutil.copyfile(region_sorter_path.replace('cuda', 'cpu'), tmp_path / 'model-cpu.pt')
-    sorter = make_sorter(str(tmp_path / 'model-cuda.pt'))
-    assert sorter.model_path == str(tmp_path / 'model-cpu.pt')
+def test_on_cpu_the_cpu_version_is_loaded(region_sorter_path, tmp_path):
+    """On CPU the sorter loads MODEL_PATH + '.cpu' (pero_ocr.device.model_path), like every other model."""
+    shutil.copyfile(region_sorter_path + '.cpu', tmp_path / 'model.pt.cpu')
+    sorter = make_sorter(str(tmp_path / 'model.pt'))
+    assert sorter.model_path == str(tmp_path / 'model.pt.cpu')
     assert ids(sorter.process_page(IMAGE, page(TWO_COLUMNS))) == ['r3', 'r1', 'r2', 'r0']
 
 
-@pytest.mark.xfail(reason='on CPU the sorter only looks for model-cpu.pt, but a production package ships '
-                          'only model-cuda.pt, which torch can load on CPU too',
-                   strict=True)
-def test_cuda_only_package_runs_on_cpu(region_sorter_path, tmp_path):
+def test_a_gpu_only_package_fails_clearly_on_cpu(region_sorter_path, tmp_path):
+    """A package with only the GPU version (e.g. model-cuda.pt) is not run on the CPU: a clear error instead (#135;
+    the old 'cuda' -> 'cpu' renaming in the file name is gone)."""
     shutil.copyfile(region_sorter_path, tmp_path / 'model-cuda.pt')
-    sorter = make_sorter(str(tmp_path / 'model-cuda.pt'))
-    assert ids(sorter.process_page(IMAGE, page(TWO_COLUMNS))) == ['r3', 'r1', 'r2', 'r0']
+    with pytest.raises(FileNotFoundError, match='has no CPU version .*model-cuda.pt.cpu'):
+        make_sorter(str(tmp_path / 'model-cuda.pt'))

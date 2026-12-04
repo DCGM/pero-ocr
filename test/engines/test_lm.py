@@ -23,7 +23,7 @@ CPU = torch.device('cpu')
 
 @pytest.fixture(scope='module')
 def lm(lm_path):
-    return construct_lm(lm_path)
+    return construct_lm(lm_path, device=CPU)
 
 
 @pytest.fixture(scope='module')
@@ -44,14 +44,23 @@ def test_loads_brnolm_torchscript_lm(lm):
 
 
 def test_path_relative_to_config_path(tiny_model_dir):
-    assert construct_lm('lm/model.pt', config_path=tiny_model_dir).vocab == construct_lm(f'{tiny_model_dir}/lm/model.pt').vocab
+    assert (construct_lm('lm/model.pt', config_path=tiny_model_dir, device=CPU).vocab
+            == construct_lm(f'{tiny_model_dir}/lm/model.pt', device=CPU).vocab)
 
 
 def test_file_that_is_not_an_lm_raises(tmp_path):
-    path = tmp_path / 'lm.pt'
-    path.write_bytes(b'not a language model')
-    with pytest.raises(Exception):
-        construct_lm(str(path))
+    (tmp_path / 'lm.pt.cpu').write_bytes(b'not a language model')  # the CPU version, which the CPU loads
+    with pytest.raises(Exception, match='(?i)zip|pickle|load|invalid|magic') as error:
+        construct_lm(str(tmp_path / 'lm.pt'), device=CPU)
+    assert not isinstance(error.value, FileNotFoundError)
+
+
+def test_on_the_cpu_only_the_cpu_version_is_loaded(tmp_path, lm_path):
+    """pero_ocr.device.model_path: the GPU version alone does not run on the CPU, whatever it holds."""
+    import shutil
+    shutil.copyfile(lm_path, tmp_path / 'lm.pt')
+    with pytest.raises(FileNotFoundError, match='has no CPU version'):
+        construct_lm(str(tmp_path / 'lm.pt'), device=CPU)
 
 
 def test_ocr_characters_missing_from_lm_vocabulary_raise(lm):

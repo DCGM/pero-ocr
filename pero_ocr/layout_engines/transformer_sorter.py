@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from pero_ocr.core.layout import PageLayout
+from pero_ocr.device import model_path
 from pero_ocr.utils import compose_path
 from typing import Tuple, List
 
@@ -132,16 +133,14 @@ class TransformerRegionSorter:
         device: torch.device,
         config_path: str="",
     ):
-        self.model_path = compose_path(config.get("MODEL_PATH"), config_path)
-        path_to_model, self.model_filename = os.path.split(self.model_path)
         self.device = device
-
-        if config.get("USE_CPU") == "yes" or device.type == "cpu":
-            self.model_filename = self.model_filename.replace("cuda", "cpu")
-            self.model_path = os.path.join(path_to_model, self.model_filename)
+        if config.get("USE_CPU") == "yes":
             self.device = torch.device("cpu")
+        configured = compose_path(config.get("MODEL_PATH"), config_path)
+        self.model_path = model_path(configured, self.device, model=f'reading-order model {configured}')
+        self.model_filename = os.path.basename(self.model_path)
 
-        self.model = torch.jit.load(self.model_path)
+        self.model = torch.jit.load(self.model_path, map_location=self.device)
         self.model.eval()
         
         self.max_bbox_count = config.getint("MAX_BBOX_COUNT")

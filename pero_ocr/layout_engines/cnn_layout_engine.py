@@ -381,6 +381,10 @@ class LayoutEngineYolo(object):
         from ultralytics import YOLO  # import here, only if needed
         # (ultralytics need different numpy version than some specific version installed on pero-ocr machines)
 
+        # The exception to pero_ocr.device.model_path: a YOLO model is one file for both devices. An ultralytics .pt
+        # checkpoint holds no code (the network is built by the installed ultralytics) and is always loaded on the
+        # CPU in float32, then moved to the device here, so it runs on either. (Its exports, e.g. a TensorRT
+        # .engine, are device-specific; LAYOUT_YOLO uses .pt checkpoints.)
         self.yolo_net = YOLO(model_path).to(device)
         self.detection_threshold = detection_threshold
         self.image_size = image_size  # height or (height, width)

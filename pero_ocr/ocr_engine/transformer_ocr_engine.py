@@ -4,6 +4,7 @@ import logging
 import torch
 import numpy as np
 from .line_ocr_engine import BaseEngineLineOCR
+from pero_ocr.device import model_path
 from pero_ocr.ocr_engine import transformer
 from pero_ocr.decoding.confusion_networks import add_hypothese, best_cn_path
 
@@ -31,8 +32,7 @@ class TransformerEngineLineOCR(BaseEngineLineOCR):
         self.max_decoded_seq_length = 210
 
     def load_net(self):
-        if self.device.type == "cpu":
-            self.checkpoint += ".cpu"
+        self.checkpoint = model_path(self.checkpoint, self.device, model=f'OCR model {self.checkpoint}')
 
         if 'exported' in self.config and self.config['exported']:
             net = torch.jit.load(self.checkpoint, map_location=self.device)

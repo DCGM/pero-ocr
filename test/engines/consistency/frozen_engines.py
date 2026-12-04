@@ -112,7 +112,7 @@ def run_layout_cnn(directory, inputs, params):
 
 def run_lm(directory, inputs, params):
     characters = params['characters']
-    lm = LMWrapper(construct_lm(os.path.join(directory, 'model.pt')), characters, CPU)
+    lm = LMWrapper(construct_lm(os.path.join(directory, 'model.pt'), device=CPU), characters, CPU)
     out = {}
     for prefix in params['prefixes']:
         h = lm.initial_h(1)

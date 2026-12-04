@@ -88,12 +88,49 @@ def test_line_images_of_another_height_fail(tmp_path, capsys, lines):
     assert 'l1.png is 32 px high, the model reads 40 px' in out
 
 
-def test_missing_cpu_file_fails(tmp_path, capsys):
+def test_a_device_asked_for_without_its_version_fails(tmp_path, capsys):
     json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
     os.remove(os.path.join(tmp_path, 'ctc', 'model.pt.cpu'))
-    ok, out = run(json_path, capsys)
+    ok, out = run(json_path, capsys)  # device='cpu'
     assert not ok
-    assert 'the model file model.pt.cpu is missing' in out
+    assert 'WARN  files: no CPU version (model.pt.cpu): the model runs only on a GPU' in out
+    assert 'FAIL  cpu: the model has no CPU version (model.pt.cpu), so it cannot run there' in out
+
+
+def test_a_gpu_only_model_without_a_gpu_checks_nothing(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr('torch.cuda.is_available', lambda: False)
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    os.remove(os.path.join(tmp_path, 'ctc', 'model.pt.cpu'))
+    ok = check(json_path)  # the default devices: the CPU here
+    out = capsys.readouterr().out
+    assert not ok
+    assert 'WARN  files: no CPU version' in out and 'FAIL  nothing checked' in out
+
+
+def test_a_cpu_only_model_passes_with_a_warning(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr('torch.cuda.is_available', lambda: False)
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    os.remove(os.path.join(tmp_path, 'ctc', 'model.pt'))
+    ok = check(json_path)
+    out = capsys.readouterr().out
+    assert ok, out
+    assert 'WARN  files: no GPU version (model.pt): the model runs only on the CPU' in out
+    assert 'cpu: loaded model.pt.cpu' in out
+
+
+def test_a_model_without_any_version_fails(tmp_path, capsys):
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    for name in ('model.pt', 'model.pt.cpu'):
+        os.remove(os.path.join(tmp_path, 'ctc', name))
+    ok, out = run(json_path, capsys)
+    assert not ok and 'FAIL  files: neither model.pt (GPU version) nor model.pt.cpu (CPU version)' in out
+
+
+def test_a_checkpoint_naming_the_cpu_version_fails(tmp_path, capsys):
+    json_path = tiny_models.write_ctc(str(tmp_path / 'ctc'))
+    edit_json(json_path, checkpoint='./model.pt.cpu')
+    ok, out = run(json_path, capsys)
+    assert not ok and "FAIL  json: checkpoint './model.pt.cpu' ends with '.cpu'" in out
 
 
 class TracedLSTM(torch.nn.Module):

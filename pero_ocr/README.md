@@ -35,7 +35,7 @@ Only on the command line:
 | `--skipp-missing-xml` | with `-x`, skip the images that have no PAGE XML |
 | `--output-transcriptions-file-path` | write the text of every line to one file: `<page>-<line id>.jpg <text>` per line |
 | `--word-splitters` | the characters that mark a word hyphenated at a line end, as one string (e.g. `-`); ALTO then gives both parts the whole word (`SUBS_CONTENT`). Not set: no word is joined (`PageLayout.to_altoxml` itself defaults to `-`) |
-| `--device` | `auto` (default: the first visible GPU, otherwise the CPU), `cpu`, `cuda` (the first visible GPU) or `cuda:N` (GPU N, numbered as `CUDA_VISIBLE_DEVICES` shows them); an explicit choice that cannot be met fails. The same in `select_embed_id.py` (`pero_ocr/device.py`) |
+| `--device` | `auto` (default: the first visible GPU, otherwise the CPU), `cpu`, `cuda` (the first visible GPU) or `cuda:N` (GPU N, numbered as `CUDA_VISIBLE_DEVICES` shows them); an explicit choice that cannot be met fails. With `auto` on the CPU, a model that has a GPU version is run on the CPU with a warning. **A service should run with `--device cuda`** (or `cuda:N`): if the machine loses its GPU, it then fails instead of going on, unnoticed, on the CPU. The same in `select_embed_id.py` (`pero_ocr/device.py`) |
 | `--claim-gpu` | claim a GPU that no process uses and run on it, for machines shared with other jobs: needs safe-gpu (`pip install "pero-ocr[safe-gpu]"`); not together with `--device`. The same in `select_embed_id.py` |
 | `--process-count` | pages processed in parallel processes; works mostly for line cropping only |
 
@@ -66,8 +66,12 @@ The configuration is read with Python's `configparser`:
   `PageParser`); absolute paths are used as they are. The paths in `[PARSE_FOLDER]` are relative to the working
   directory (above).
 - **Required** options have no default: an engine without them fails to build or to run.
-- **`USE_CPU = yes`** runs that section's network on the CPU whatever device `PageParser` was given. An OCR model on the
-  CPU is loaded from its checkpoint with `.cpu` appended (`<checkpoint>.cpu`).
+- **`USE_CPU = yes`** runs that section's network on the CPU whatever device `PageParser` was given.
+- **Model files**: a model runs on a GPU from the file `MODEL_PATH`, `LM` or the OCR json's `checkpoint` names (its GPU
+  version), on the CPU from that name with `.cpu` appended (its CPU version), and from nothing else: a model without the
+  version for its device fails with an error that says so, a name ending with `.cpu` is refused. An export that runs on
+  both devices is delivered under both names (a copy or a hard link). `LAYOUT_YOLO` is the exception: one file for both
+  devices (`pero_ocr/device.py`).
 - **`CATEGORIES`** limits a section to the lines (or regions) of those categories; not set, or empty, means all. A line
   without a category passes every filter (issue #96).
 
@@ -202,7 +206,7 @@ A line that cannot be cropped gets a black crop and a warning.
 
 | key | required | meaning |
 |---|---|---|
-| `checkpoint` | yes | the TorchScript model, relative to the json's folder |
+| `checkpoint` | yes | the model's GPU version, relative to the json's folder; its CPU version is that name with `.cpu` appended ("Model files", above); must not end with `.cpu` itself |
 | `characters` | yes | the model's characters, in the order of its outputs (without the CTC blank) |
 | `line_px_height` | yes | the crop height the model was trained on |
 | `line_vertical_scale` | yes | read, not used |

@@ -49,7 +49,7 @@ def lm_path(tiny_model_dir):
 
 @pytest.fixture(scope='session')
 def region_sorter_path(tiny_model_dir):
-    return os.path.join(tiny_model_dir, 'region_sorter', 'model-cuda.pt')
+    return os.path.join(tiny_model_dir, 'region_sorter', 'model.pt')
 
 
 @pytest.fixture

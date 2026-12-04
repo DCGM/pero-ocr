@@ -8,6 +8,7 @@ from torch.nn import functional as F
 
 from brnolm.language_models import language_model
 
+from pero_ocr.device import model_path
 from pero_ocr.utils import compose_path
 from .decoders import GreedyDecoder, CTCPrefixLogRawNumpyDecoder, BLANK_SYMBOL
 from .lm_wrapper import LMWrapper
@@ -24,26 +25,29 @@ def get_ocr_charset(fn):
     return chars
 
 
-def construct_lm(path, config_path=''):
+def construct_lm(path, config_path='', *, device):
+    """The language model ``path`` in the version for ``device`` (pero_ocr.device.model_path: ``path`` on a GPU,
+    ``path.cpu`` on the CPU), loaded on the CPU; LMWrapper moves it to ``device``."""
+    path = model_path(compose_path(path, config_path), device, model=f'language model {path}')
     try:
-        lm = language_model.torchscript_import(compose_path(path, config_path))
+        lm = language_model.torchscript_import(path)
     except Exception as e:
         logger.warning('WARNING: Failed to load model as TorchScript file, original error:\n')
         logger.warning(f'{e}\n')
         logger.warning('WARNING: Attempting to load as a plain torch-pickled model...\n')
-        lm = torch.load(compose_path(path, config_path), map_location=torch.device('cpu'))
+        lm = torch.load(path, map_location=torch.device('cpu'))
 
     lm._unused_prefix_len = 2
 
     return lm
 
 
-def lm_factory(config, config_path=''):
+def lm_factory(config, device, config_path=''):
     lm_key = 'LM'
     if lm_key not in config:
         return None
 
-    return construct_lm(config[lm_key], config_path=config_path)
+    return construct_lm(config[lm_key], config_path=config_path, device=device)
 
 
 def decoder_factory(config, characters, device, allow_no_decoder=True, config_path=''):
@@ -59,7 +63,7 @@ def decoder_factory(config, characters, device, allow_no_decoder=True, config_pa
             raise ValueError("Missing LM_SCALE key in the config")
 
         insertion_bonus = config.getfloat('INSERTION_BONUS', fallback=0.0)
-        lm = lm_factory(config, config_path=config_path)
+        lm = lm_factory(config, device, config_path=config_path)
         if lm is not None:
             lm = LMWrapper(lm, full_characters[:-1], device)
 

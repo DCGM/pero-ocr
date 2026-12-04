@@ -480,11 +480,8 @@ MODELS = {  # the frozen models, written into data/<name>/ (the smart sorter and
     'transformer': tiny_models.write_transformer,
     'layout_cnn': tiny_models.write_parsenet,
     'lm': tiny_models.write_lm,
-    'region_sorter_transformer': lambda d: tiny_models.write_region_sorter(d, 'model.pt'),  # no 'cuda': one file
+    'region_sorter_transformer': lambda d: tiny_models.write_region_sorter(d, 'model.pt'),
     'line_filter': tiny_models.write_orientation_net,
-}
-GPU_FILES = {  # every config names model.pt; on CPU, which the checks run on, these engines load model.pt.cpu,
-    'ctc', 'transformer', 'layout_cnn', 'line_filter',  # so the model.pt the writer saves next to it is not kept
 }
 
 
@@ -497,8 +494,9 @@ def regenerate(name, outputs_only):
     else:
         if name in MODELS:
             MODELS[name](directory)
-            if name in GPU_FILES:
-                os.remove(os.path.join(directory, 'model.pt'))
+            # every config names model.pt; the checks run on the CPU, which loads its CPU version model.pt.cpu
+            # (pero_ocr.device.model_path), so the GPU version the writer saves next to it is not kept
+            os.remove(os.path.join(directory, 'model.pt'))
         inputs, params = INPUTS[name]()
         frozen_engines.save_input(directory, inputs, params)
         _, inputs, params, _ = frozen_engines.load(name, with_output=False)  # run on exactly what the check reads

@@ -195,10 +195,12 @@ recommended way.
   Tracing writes the device of the traced run into the code wherever that run created a tensor (e.g. the initial
   states of an `nn.LSTM`), even if the Python code did not name a device; scripting keeps what the code says.
   `check-ocr-model` finds a fixed device.
-- **Two files.** On the GPU, pero-ocr loads the `checkpoint` of the json; on the CPU, the same name with `.cpu`
-  appended (`model.pt.cpu`). A network without device-specific code (no fixed device, above) exports once, and the
-  `.cpu` file is a copy; a half-precision export for the GPU needs a `float32` export for the CPU. Without the `.cpu`
-  file the model cannot run on the CPU (#135).
+- **A version per device.** The `checkpoint` of the json is the GPU version (`model.pt`), the same name with `.cpu`
+  appended the CPU version (`model.pt.cpu`); pero-ocr loads only the version for the device it runs on and never tries
+  the other. Deliver the versions for the devices the model should run on: GPU only, CPU only, or both; on a device
+  without its version, pero-ocr fails with an error that says so. For both devices from one export that runs on either
+  (no fixed device, above; `float32`), deliver it under both names, as a copy or a hard link; a device-specific export
+  (e.g. half precision for the GPU) needs a separate CPU export.
 - **The torch version.** A TorchScript file loads in the torch that exported it and in newer ones, not in older ones,
   so the torch you export with decides which pero-ocr releases can run the model. Exporting with the torch of the
   current release's lock (`requirements/lock.txt`) is fine. A model that should also run on the legacy release 0.8.0
@@ -222,7 +224,8 @@ few lines (with no learned weights), and `write_ctc()` and `write_transformer()`
 }
 ```
 
-- `checkpoint`: the GPU file, relative to the json's folder; the CPU file is the same name with `.cpu`.
+- `checkpoint`: the GPU version, relative to the json's folder; the CPU version is the same name with `.cpu`
+  appended (the checkpoint itself must not end with `.cpu`).
 - `characters`, `line_px_height`: as above. `line_vertical_scale` must be there but is not used; `net_name` must be
   there and is only a name for an exported model (both could become optional, #141).
 - A transformer adds `"exported": true` (a JSON boolean: a string such as `"false"` counts as true, #141) and usually
@@ -269,9 +272,10 @@ It prints one line per check, `PASS`, `WARN` or `FAIL`, and exits with 1 if a ch
 
 - **The json**: the required keys, the characters (no U+200B, no duplicates), the values; keys pero-ocr does not
   read, which are usually typos.
-- **The files**: the GPU file and the `.cpu` file exist and load, on the CPU and, if there is one, on the GPU (or on
-  the devices given with `--device`, e.g. `cpu,cuda:1`, or on a free GPU claimed with `--claim-gpu`), through the
-  same code as in an engine; their code fixes no device (the `.cpu` file may fix `cpu`).
+- **The files**: which versions the model has (a missing one is a warning: the model then runs only on the other
+  device; neither is a failure); each version loads on its device: the CPU and, if there is one, the GPU (or the
+  devices given with `--device`, e.g. `cpu,cuda:1`, where a missing version fails, or a free GPU claimed with
+  `--claim-gpu`), through the same code as in an engine; their code fixes no device (the CPU version may fix `cpu`).
 - **The network**: CTC, the shape of `model(x)` (characters + 1 classes, four pixels per position) at several widths;
   transformer, `encode`, `adapt` and `decode_step` and the shape of their result; the values are finite.
 - **The engine** runs on crops of several widths, alone and in batches.

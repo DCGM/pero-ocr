@@ -19,7 +19,7 @@ import Levenshtein
 import numpy as np
 import torch
 
-from pero_ocr.device import claim_gpus, devices_option, parse_devices, resolve_device
+from pero_ocr.device import CPU_SUFFIX, claim_gpus, cpu_model_path, devices_option, parse_devices, resolve_device
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
 from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
 
@@ -118,10 +118,30 @@ def check_json(json_path, method, report):
 
 
 def model_file(json_path, config, device):
+    """The file pero-ocr loads on ``device`` (pero_ocr.device.model_path): the checkpoint (the GPU version) on a GPU,
+    the checkpoint + '.cpu' (the CPU version) on the CPU."""
     checkpoint = config['checkpoint']
     if not os.path.isabs(checkpoint):
         checkpoint = os.path.realpath(os.path.join(os.path.dirname(json_path), checkpoint))
-    return checkpoint + '.cpu' if device.type == 'cpu' else checkpoint
+    return cpu_model_path(checkpoint) if device.type == 'cpu' else checkpoint
+
+
+def check_versions(json_path, config, report):
+    """The versions the model has (a GPU version, the checkpoint; a CPU version, its name + '.cpu'): either is enough,
+    the model then runs only on that device. False when it cannot be run at all."""
+    if config['checkpoint'].endswith(CPU_SUFFIX):
+        report.fail(f'json: checkpoint {config["checkpoint"]!r} ends with {CPU_SUFFIX!r}; it names the GPU version, the '
+                    f'CPU version is that name with {CPU_SUFFIX!r} appended')
+        return False
+    gpu, cpu = model_file(json_path, config, torch.device('cuda')), model_file(json_path, config, torch.device('cpu'))
+    if not os.path.isfile(gpu) and not os.path.isfile(cpu):
+        report.fail(f'files: neither {os.path.basename(gpu)} (GPU version) nor {os.path.basename(cpu)} (CPU version) '
+                    f'is there')
+        return False
+    for name, path, where in (('GPU', gpu, 'the CPU'), ('CPU', cpu, 'a GPU')):
+        if not os.path.isfile(path):
+            report.warn(f'files: no {name} version ({os.path.basename(path)}): the model runs only on {where}')
+    return True
 
 
 def fixed_devices(path):
@@ -355,15 +375,21 @@ def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None
             report.fail(f'lines: no line images in {lines_path}')
             lines = None
 
+    if not check_versions(json_path, config, report):
+        print('FAILED', flush=True)
+        return False
     check_fixed_device(json_path, config, report)
+    explicit = device is not None or claim_gpu  # devices asked for: a missing version fails the check
     crops = test_crops(config['line_px_height'])
-    results = {}
+    results, checked = {}, False
     for dev in devices(device, claim_gpu, report):
         path = model_file(json_path, config, dev)
         if not os.path.isfile(path):
-            report.fail(f'{dev}: the model file {os.path.basename(path)} is missing (on the '
-                        f'{"CPU" if dev.type == "cpu" else "GPU"} pero-ocr loads {os.path.basename(path)})')
+            if explicit:
+                report.fail(f'{dev}: the model has no {"CPU" if dev.type == "cpu" else "GPU"} version '
+                            f'({os.path.basename(path)}), so it cannot run there')
             continue
+        checked = True
         engine = load_engine(json_path, method, dev, report)
         if engine is None:
             continue
@@ -374,6 +400,9 @@ def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None
             check_ctc_network(engine, config, dev, report)
         if check_engine(engine, crops, dev, report) and lines is not None:
             results[str(dev)] = check_lines(engine, *lines, dev, max_cer, report)
+
+    if not checked:
+        report.fail('nothing checked: the model has no version for the devices here (a GPU-only model needs a GPU)')
 
     read = [(name, texts) for name, texts in results.items() if texts is not None]
     for name, texts in read[1:]:  # every device against the first one that read the lines
