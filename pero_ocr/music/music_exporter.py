@@ -104,8 +104,11 @@ class MusicPageExporter:
         if self.export_musicxml:
             write_to_file(self.get_output_file(file_id, extension='pianoform.musicxml'), musicxml)
         if self.export_midi:
-            score = music.converter.parseData(musicxml, format='musicxml')
-            score.write('midi', self.get_output_file(file_id, extension='pianoform.mid'))
+            try:
+                score = music.converter.parseData(musicxml, format='musicxml')
+                score.write('midi', self.get_output_file(file_id, extension='pianoform.mid'))
+            except Exception as e:
+                logging.warning(f'Pianoform MIDI not written, music21 cannot convert the score: {e}')
         return True
 
     def get_output_file(self, file_id: str = None, extension: str = 'musicxml') -> str:
