@@ -27,7 +27,9 @@ matters to deployed models that were trained and tuned on the old behaviour.
   releases, also on Python 3.10. Installs from the ranges work and pass the CPU suite, but only the lock is guaranteed
   to give exactly its results: other releases of opencv, shapely or torch can change crops, polygons or layouts
   slightly (the frozen consistency checks show it, below). safe-gpu, which only `--claim-gpu` of the scripts uses,
-  is an optional extra: `pip install "pero-ocr[safe-gpu]"`; the lock includes it.
+  is an optional extra: `pip install "pero-ocr[safe-gpu]"`; the lock includes it. Its floor is 2.0.0: from 2.0.0
+  on safe-gpu locks another file than 1.x (`/tmp/safe_gpu/…`), so jobs on 1.x and 2.x do not wait for each other
+  while claiming a GPU.
 
 ## What has been tested
 

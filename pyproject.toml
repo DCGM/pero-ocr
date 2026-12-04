@@ -55,7 +55,7 @@ test = [
     "pytest>=7",
 ]
 safe-gpu = [  # --claim-gpu: claim a GPU no other process uses (pero_ocr/device.py)
-    "safe-gpu>=1.5.1",
+    "safe-gpu>=2.0.0",
 ]
 
 [project.urls]
