@@ -315,16 +315,35 @@ def cpu_run(args):
     return bool(args.device) and args.device[0].choice is DeviceChoice.CPU
 
 
+THREAD_VARIABLES = ('OMP_NUM_THREADS', 'MKL_NUM_THREADS', 'OPENBLAS_NUM_THREADS')  # read when torch and numpy load
+
+
+def limit_cpu_threads(n):
+    """--cpu-threads N: torch, numpy's math library and opencv use N threads, as on a machine with N cores. Their
+    libraries read the thread variables when they load, which infer.py's imports have done already, so the first call
+    sets the variables and restarts the script; then torch's and opencv's thread counts are set as well."""
+    if any(os.environ.get(v) != str(n) for v in THREAD_VARIABLES):
+        os.environ.update({v: str(n) for v in THREAD_VARIABLES})
+        os.execv(sys.executable, [sys.executable] + sys.argv)
+    import cv2
+    import torch
+    torch.set_num_threads(n)
+    cv2.setNumThreads(n)
+    logger.info(f'--cpu-threads {n}: torch on {torch.get_num_threads()} threads, opencv on {cv2.getNumThreads()}, '
+                + ', '.join(f'{v}={os.environ[v]}' for v in THREAD_VARIABLES))
+
+
 def cpu_name():
-    """The CPU of this machine (its model name and logical cores): it decides the speed of the CPU's work, the whole
-    run's in a CPU run (--device cpu), the crops' in every run."""
+    """The CPU of this machine (its model name and logical cores) and the threads torch uses on it: they decide the
+    speed of the CPU's work, the whole run's in a CPU run (--device cpu), the crops' in every run."""
+    import torch
     name = platform.processor() or platform.machine()
     try:
         with open('/proc/cpuinfo') as f:
             name = next((line.split(':', 1)[1].strip() for line in f if line.startswith('model name')), name)
     except OSError:
         pass
-    return f'{name}, {os.cpu_count()} logical cores'
+    return f'{name}, {os.cpu_count()} logical cores, torch on {torch.get_num_threads()} threads'
 
 
 def unit_gpus(args):
@@ -846,6 +865,10 @@ def main():
                         'its GPU. Default cuda: every unit on the first GPU this process sees. cpu: a free run (--out) '
                         'on the CPU, to compare models\' CPU versions with a GPU run: every unit, decoders included, '
                         'one at a time in this process, with no GPU visible; official records are made on GPUs only')
+    p.add_argument('--cpu-threads', type=int, metavar='N',
+                   help='with --device cpu: torch, numpy and opencv use N threads, to time the run as on a machine '
+                        'with N cores (default: torch\'s, one per physical core of this machine); recorded with the CPU '
+                        'in environment.json')
     p.add_argument('--claim-gpus', type=int, metavar='N',
                    help='instead of --device: claim N GPUs nobody runs anything on (safe-gpu: pip install '
                         '"pero-ocr[safe-gpu]") and run on them, held until the run ends; fails when fewer are free. '
@@ -933,6 +956,12 @@ def main():
                      'not with --claim-gpus, --decoder-device or --jobs other than 1')
         os.environ['CUDA_VISIBLE_DEVICES'] = ''  # no GPU in this run: environment.json records none
         common.DEVICE = 'cpu'
+        if args.cpu_threads is not None:
+            if args.cpu_threads < 1:
+                sys.exit('--cpu-threads must be at least 1')
+            limit_cpu_threads(args.cpu_threads)
+    elif args.cpu_threads is not None:
+        sys.exit('--cpu-threads: only with --device cpu')
     if args.claim_gpus is not None:
         if args.claim_gpus < 1:
             sys.exit('--claim-gpus must be at least 1')

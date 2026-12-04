@@ -156,9 +156,12 @@ given, whether others use them or not.
 `--device cpu` runs a free run (`--out`) on the CPU, to compare models' CPU versions (`pero_ocr/README.md`, "Model
 files") with a GPU run of the same registry: every unit, decoders included, one at a time in the run's process, with no
 GPU visible, so every model loads its CPU version; the crops run before the layouts, not alongside them, so that
-`pages.tsv` times each unit's work alone. Not with `--claim-gpus`, `--decoder-device` or `--jobs` other than 1. Its
-`environment.json` records no GPU, and the CPU (`cpu`: the model and the logical cores, recorded in every run), so a
-CPU run never adds to a GPU run's records. A model without a CPU version fails there; a unit that cannot run on the
+`pages.tsv` times each unit's work alone. Not with `--claim-gpus`, `--decoder-device` or `--jobs` other than 1.
+torch uses one thread per physical core of the machine; `--cpu-threads N` limits torch, numpy's math library and
+opencv to N threads, to time the run as on a machine with N cores (a big server standing in for a desktop: the
+speed of each core still differs). Its `environment.json` records no GPU, and the CPU (`cpu`: the model, the logical
+cores and torch's threads, recorded in every run), so a CPU run never adds to a GPU run's records, nor to a CPU run
+with other threads. A model without a CPU version fails there; a unit that cannot run on the
 CPU (a layout whose export is GPU-only, say) is adopted from the GPU run (`--adopt-from <gpu run> --adopt <unit>
 --force-environment`, noted in `forced.json`), so the stages after it run on the CPU from its output. Compare the two
 runs with `consistency.py --base <gpu run> --new <cpu run>`, and their speed in their `report.md`.
