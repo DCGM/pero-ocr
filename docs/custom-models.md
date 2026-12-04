@@ -8,6 +8,9 @@ page.
 The page covers the OCR models, CTC and transformer. Layout models and language models will follow (#138); until then
 their interface is in `docs/architecture.md`, "The networks: what a model must provide".
 
+Some requirements below are fixed choices of pero-ocr's code rather than properties a model needs; each names the issue
+that is to make it general (most are collected in #141). Until then, a model has to follow them.
+
 ## What a model is
 
 An OCR model is three things:
@@ -96,13 +99,14 @@ do the same:
 
 - The crops are sorted by width and read in batches of up to 32 lines.
 - Every crop of a batch is put 32 px from the left edge of a black canvas. The canvas is as wide as the widest crop of
-  the batch, rounded up to a multiple of 32, plus 32 px on each side; everything around the crop is black (0).
+  the batch, rounded up to a multiple of 32, plus 32 px on each side; everything around the crop is black (0) (fixed
+  in the code, #141).
   The network therefore sees a black margin of 32 px on the left and a black margin of 32 px or more on the right,
   which depends on the other lines of the batch.
 - The values are divided by 255: the network gets floats from 0 to 1.
 - CTC: a batch wider than 3840 px is cut to 3840 px (the engine prints a warning), so the end of a very long line is
-  lost.
-- Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle. Lines
+  lost (#141).
+- Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle (#141). Lines
   wider than `max_line_width` (json) are split into parts of that width, overlapping by a quarter of it, the parts are
   read separately and their texts are joined where they overlap best.
 
@@ -119,12 +123,12 @@ or decomposed, NFKD) is the form of the output. The optional `output_substitutio
 afterwards (`pero_ocr/README.md`).
 
 - No entry may be U+200B (zero-width space): pero-ocr uses it for the CTC blank, and the decoder rejects a model that
-  has it among its characters.
+  has it among its characters (#141).
 - The network returns **logits**: raw scores, before any softmax. pero-ocr turns them into probabilities itself
   (softmax), for the line confidence and the decoder. Returning log-probabilities works the same, with one catch: the
   logits are stored sparse, values whose probability is below 1e-4 are dropped, and a value of exactly 0.0 counts as
-  dropped and is read back as -80. A log-probability of a certain character is exactly 0.0, so return the raw
-  scores.
+  dropped and is read back as -80 (#96, "Weird behaviour"). A log-probability of a certain character is exactly 0.0,
+  so return the raw scores.
 - The line confidence is computed from the logits (`pero_ocr/core/confidence_estimation.py`), so a model whose scores
   are well calibrated gives useful confidences.
 
@@ -143,7 +147,8 @@ pero-ocr calls the network as `model(x)`, or as `model(x, embed_ids)` when the j
   subsampling reads text, but every word position is wrong (#110). Make the network's horizontal subsampling exactly 4
   and its output length exactly `width / 4`.
 - **The blank is the last class**, after all characters.
-- **The input is always `float32`**, also on the GPU: a network exported in half precision must convert it itself.
+- **The input is always `float32`**, also on the GPU: a network exported in half precision must convert it itself
+  (the transformer engine follows the model's dtype instead; #96, "Weird behaviour", on the precision).
 - **Embeddings** (optional): a network trained on many writers or collections can learn an embedding per source,
   chosen by `embed_ids`. `embed_id` in the json is the index to use for every line; `"mean"` takes the last
   embedding of the network's `embeddings_layer` (an `nn.Embedding`), so a network that offers it keeps a general
@@ -158,7 +163,7 @@ pero-ocr calls in this order:
 | call | input | returns |
 |---|---|---|
 | `encode(x)` | `x`: `[lines, 3, line_px_height, width]`, BGR from 0 to 1, `width` at least 1088, in the dtype of the module's first parameter or buffer (so a half-precision export gets half-precision input) | the encoded lines, any tensor |
-| `adapt(encoded)` | what `encode` returned | what `decode_step` takes; `[positions, lines, features]` for beam search (`BEAM_SIZE` above 1 repeats it along the second axis) |
+| `adapt(encoded)` | what `encode` returned | what `decode_step` takes; `[positions, lines, features]` for beam search (`BEAM_SIZE` above 1 repeats it along the second axis, #141) |
 | `decode_step(encoded, prefix)` | `prefix`: `int64`, `[lines, steps]`, the symbols so far | logits of the next symbol, `[lines, len(characters) + 2]` |
 
 The output classes after the characters:
@@ -168,7 +173,7 @@ The output classes after the characters:
 
 pero-ocr writes the best symbol at every step (or keeps several hypotheses with `BEAM_SIZE`). It stops when every
 line of the batch has ended, or after 210 steps: the text of one line, or of one part of a split line, is cut after 210
-characters, so set `max_line_width` so that a part never holds more. A part is also what the model should have been
+characters, so set `max_line_width` so that a part never holds more (the limit is fixed in the code, #141). A part is also what the model should have been
 trained on: lines up to `max_line_width` pixels wide.
 
 The module must have at least one parameter or buffer, from which pero-ocr takes the dtype.
@@ -212,8 +217,8 @@ few lines (with no learned weights), and `write_ctc()` and `write_transformer()`
 
 - `checkpoint`: the GPU file, relative to the json's folder; the CPU file is the same name with `.cpu`.
 - `characters`, `line_px_height`: as above. `line_vertical_scale` must be there but is not used; `net_name` must be
-  there and is only a name for an exported model.
-- A transformer adds `"exported": true` (a JSON boolean: a string such as `"false"` counts as true) and usually
+  there and is only a name for an exported model (both could become optional, #96, "Weird behaviour").
+- A transformer adds `"exported": true` (a JSON boolean: a string such as `"false"` counts as true, #96) and usually
   `max_line_width`; a CTC model with embeddings adds `embed_id`.
 
 Every key, with its default: `pero_ocr/README.md`, "The OCR model's json".

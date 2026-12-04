@@ -22,9 +22,9 @@ from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
 
 REQUIRED_KEYS = ('checkpoint', 'characters', 'line_px_height', 'line_vertical_scale', 'net_name')
 OPTIONAL_KEYS = ('exported', 'embed_id', 'embed_num', 'max_line_width', 'output_substitution_table')
-CTC_BLANK = '​'  # pero-ocr's name of the CTC blank: a character of the model must not be it
+CTC_BLANK = '​'  # pero-ocr's name of the CTC blank: a character of the model must not be it (#141)
 CTC_SUBSAMPLING = 4  # input pixels per output position, assumed for every CTC network (#110)
-TRANSFORMER_MIN_WIDTH = 1088  # the transformer engine pads narrower batches to this width
+TRANSFORMER_MIN_WIDTH = 1088  # the transformer engine pads narrower batches to this width (fixed in the code, #141)
 TEST_WIDTHS = (24, 200, 700, 1500)  # widths of the generated test crops, in pixels
 WORST_LINES = 5
 
