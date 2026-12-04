@@ -16,7 +16,7 @@ import Levenshtein
 import numpy as np
 import torch
 
-from pero_ocr.device import devices_option, parse_devices, resolve_device
+from pero_ocr.device import claim_gpus, devices_option, parse_devices, resolve_device
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
 from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
 
@@ -261,9 +261,16 @@ def check_lines(engine, images, truths, names, device, max_cer, report):
     return texts
 
 
-def devices(specs, report):
+def devices(specs, claim_gpu, report):
     """The torch devices to check the model on: ``specs`` (DeviceSpecs, pero_ocr/device.py; a device that is not
-    there fails the check), or by default the CPU and, when one is visible, the first GPU."""
+    there fails the check), or by default the CPU and, when one is visible, the first GPU; with ``claim_gpu`` the CPU
+    and a GPU that no process uses, claimed with safe-gpu (before anything starts CUDA)."""
+    if claim_gpu:
+        try:
+            specs = parse_devices('cpu') + claim_gpus(1)
+        except (RuntimeError, ValueError) as e:
+            report.fail(f'claiming a GPU: {e}')
+            specs = parse_devices('cpu')
     if specs is None:
         if not torch.cuda.is_available():
             report.warn('cuda: not checked, no GPU is available')
@@ -281,9 +288,12 @@ def devices(specs, report):
     return chosen
 
 
-def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None, max_cer=None):
+def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None, max_cer=None, claim_gpu=False):
     """Runs every check; returns True if none failed. ``device``: the devices to check on, a list of DeviceSpecs or
-    their string (e.g. 'cpu,cuda:1'); None checks the CPU and, when one is visible, the first GPU."""
+    their string (e.g. 'cpu,cuda:1'); None checks the CPU and, when one is visible, the first GPU. ``claim_gpu``:
+    instead of ``device``, the CPU and a GPU that no process uses (safe-gpu)."""
+    if claim_gpu and device is not None:
+        raise ValueError('claim_gpu or device, not both')
     if isinstance(device, str):
         device = parse_devices(device)
     report = Report()
@@ -301,7 +311,7 @@ def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None
 
     crops = test_crops(config['line_px_height'])
     results = {}
-    for dev in devices(device, report):
+    for dev in devices(device, claim_gpu, report):
         path = model_file(json_path, config, dev)
         if not os.path.isfile(path):
             report.fail(f'{dev}: the model file {os.path.basename(path)} is missing (on the '
@@ -346,13 +356,19 @@ def parse_arguments(argv=None):
                         help='the devices to check the model on, e.g. cpu, cuda or cpu,cuda:1 (as --device of '
                              'parse-folder: auto, cpu, cuda, cuda:N; pero_ocr/device.py). Default: the CPU, and the '
                              'first GPU if one is visible')
+    parser.add_argument('--claim-gpu', action='store_true',
+                        help='check on the CPU and on a GPU that no process uses, claimed with safe-gpu (pip install '
+                             '"pero-ocr[safe-gpu]"); not together with --device')
     parser.add_argument('--max-cer', type=float, help='fail if the CER on --lines is above this (in percent)')
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.claim_gpu and args.device is not None:
+        parser.error('--claim-gpu or --device, not both')
+    return args
 
 
 def main(argv=None):
     args = parse_arguments(argv)
-    ok = check(args.json, args.method, args.lines, args.line_images, args.device, args.max_cer)
+    ok = check(args.json, args.method, args.lines, args.line_images, args.device, args.max_cer, args.claim_gpu)
     sys.exit(0 if ok else 1)
 
 

@@ -263,7 +263,8 @@ It prints one line per check, `PASS`, `WARN` or `FAIL`, and exits with 1 if a ch
 - **The json**: the required keys, the characters (no U+200B, no duplicates), the values; keys pero-ocr does not
   read, which are usually typos.
 - **The files**: the GPU file and the `.cpu` file exist and load, on the CPU and, if there is one, on the GPU (or on
-  the devices given with `--device`, e.g. `cpu,cuda:1`), through the same code as in an engine.
+  the devices given with `--device`, e.g. `cpu,cuda:1`, or on a free GPU claimed with `--claim-gpu`), through the
+  same code as in an engine.
 - **The network**: CTC, the shape of `model(x)` (characters + 1 classes, four pixels per position) at several widths;
   transformer, `encode`, `adapt` and `decode_step` and the shape of their result; the values are finite.
 - **The engine** runs on crops of several widths, alone and in batches.

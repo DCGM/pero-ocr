@@ -52,6 +52,7 @@ its json, its files, what the network returns, and the engine on test crops; wit
 | `--lines` | line images to read: a file with `<image> <text>` per line, as `--output-transcriptions-file-path` of `parse-folder` writes it; reports the CER and the worst lines |
 | `--line-images` | the folder of the line images (default: the folder of `--lines`), as `--output-line-path` of `parse-folder` writes it |
 | `--device` | the devices to check the model on, comma-separated, each as `--device` of `parse_folder.py` (`auto`, `cpu`, `cuda`, `cuda:N`), e.g. `cpu,cuda:1`; a device that is not there fails the check. Default: the CPU, and the first GPU if one is visible. With `--lines`, every device's reading is compared with the first one's |
+| `--claim-gpu` | check on the CPU and on a GPU that no process uses, claimed with safe-gpu (`pip install "pero-ocr[safe-gpu]"`), as `--claim-gpu` of `parse_folder.py`; not together with `--device` |
 | `--max-cer` | fail if the CER on `--lines` is above this, in percent |
 
 ## How the configuration is read

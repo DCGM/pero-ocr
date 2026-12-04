@@ -167,6 +167,21 @@ def test_by_default_without_a_gpu_only_the_cpu_is_checked(tmp_path, capsys, monk
     assert 'WARN  cuda: not checked, no GPU is available' in out
 
 
+def test_claim_gpu_without_safe_gpu_fails_and_still_checks_the_cpu(tmp_path, capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, 'safe_gpu', None)  # import fails as if it were not installed
+    ok = check(tiny_models.write_ctc(str(tmp_path / 'ctc')), claim_gpu=True)
+    out = capsys.readouterr().out
+    assert not ok
+    assert 'FAIL  claiming a GPU:' in out and 'pero-ocr[safe-gpu]' in out
+    assert 'cpu: loaded model.pt.cpu' in out
+
+
+def test_claim_gpu_with_a_device_is_refused_on_the_command_line(tmp_path):
+    result = subprocess.run([sys.executable, SCRIPT, tiny_models.write_ctc(str(tmp_path / 'ctc')), '--device', 'cpu',
+                             '--claim-gpu'], capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO_DIR))
+    assert result.returncode == 2 and '--claim-gpu or --device, not both' in result.stderr
+
+
 def test_an_unknown_device_is_refused_on_the_command_line(tmp_path):
     result = subprocess.run([sys.executable, SCRIPT, tiny_models.write_ctc(str(tmp_path / 'ctc')), '--device', 'gpu'],
                             capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO_DIR))
