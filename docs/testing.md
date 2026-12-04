@@ -13,7 +13,7 @@ pull request, the GPU tier before a merge) are in `docs/CONTRIBUTING.md`. How to
   consistency checks any change of their outputs caused by the code or by a library.
 - **The GPU tier** checks what the CPU suite cannot: the engines on the GPU with real models on real pages, which are
   not public. It uses the benchmark (`docs/benchmark.md`): records what the change produces and compares them with
-  the records of the target branch. It runs before a pull request that can influence the records is merged (below).
+  the records of the latest release. It runs before a pull request that can influence the records is merged (below).
 
 The tests are meant to pass in the basis environment (`requirements/lock.txt`), in which frozen data and golden files
 are also generated (below). Installs from the `pyproject.toml` ranges run the same suite; its consistency checks then
@@ -23,7 +23,7 @@ tell whether their versions change any output.
 
 The GPU tier is the benchmark used as a test: `benchmark/infer/infer.py` records what the last commit of a pull request
 produces with real models on real pages, and `benchmark/consistency/consistency.py` compares the records with those of
-the target branch and fails on differences over its tolerances (`docs/benchmark.md`, "Comparing records"). Which
+the latest release and fails on differences over its tolerances (`docs/benchmark.md`, "Comparing records"). Which
 tier runs before which merge, and how the pull request reports it (the subsection `GPU tier` of its `Tests`
 section): `docs/CONTRIBUTING.md`, "For maintainers".
 

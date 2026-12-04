@@ -20,6 +20,14 @@ any change, and the document for the part you change (`docs/README.md` lists the
 - Before changing what pero-ocr reads or writes (PAGE XML, ALTO, logits, the other outputs), read
   `docs/input-and-output.md`, and update it in the same change.
 - Before changing a dependency, a version bound in `pyproject.toml` or the lock, read `docs/dependencies.md`.
+- **TorchScript's fuser is always off** while developing, testing and above all comparing results
+  (`[PAGE_PARSER] TORCHSCRIPT_FUSER = no`); before comparing any results, read `docs/CONTRIBUTING.md`, "Comparing
+  results", for the other conditions (environment, page order, random tie-breaks).
+- **The GPU tier: follow `pero-ocr-private`'s `AGENTS.md`, "Running a benchmark", strictly, step by step**, and
+  read it before planning a run, not after. The base is always the latest release's records in the maintainers'
+  backup; never report a GPU tier result against anything else (a branch, an earlier commit, records of your own,
+  copies not checked against the backup). When a step cannot be followed, stop and ask instead of improvising
+  (`docs/CONTRIBUTING.md`, "The GPU tier").
 - Before changing the benchmark (`benchmark/`) or anything in pero-ocr that can influence what it records (an engine,
   the page parser, the cropper, the decoders, loading models), read `docs/benchmark.md`; how to run it:
   `benchmark/README.md`.
