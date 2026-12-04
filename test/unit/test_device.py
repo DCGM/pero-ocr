@@ -49,7 +49,28 @@ def test_a_gpu_number_beyond_the_visible_ones_fails(gpus):
         dev.resolve_device('cuda:2')
 
 
-@pytest.mark.parametrize('spec', ['gpu', 'cuda:x', 'cuda1', 'mps-or-what'])
+def test_enum_members_and_specs_are_accepted_like_their_strings(gpus):
+    gpus(2)
+    assert dev.resolve_device(dev.DeviceChoice.CPU) == torch.device('cpu')
+    assert dev.resolve_device(dev.DeviceChoice.AUTO) == torch.device('cuda')
+    assert dev.resolve_device(dev.DeviceSpec(dev.DeviceChoice.CUDA, 1)) == torch.device('cuda:1')
+
+
+@pytest.mark.parametrize('text, spec', [('auto', dev.DeviceSpec()),
+                                        ('cpu', dev.DeviceSpec(dev.DeviceChoice.CPU)),
+                                        ('cuda', dev.DeviceSpec(dev.DeviceChoice.CUDA)),
+                                        ('cuda:3', dev.DeviceSpec(dev.DeviceChoice.CUDA, 3))])
+def test_device_strings_parse_and_print_back(text, spec):
+    assert dev.DeviceSpec.parse(text) == spec
+    assert str(spec) == text
+
+
+def test_a_gpu_number_goes_only_with_cuda():
+    with pytest.raises(ValueError, match='GPU number'):
+        dev.DeviceSpec(dev.DeviceChoice.CPU, 0)
+
+
+@pytest.mark.parametrize('spec', ['gpu', 'cuda:x', 'cuda:', 'cuda:-1', 'cuda1', 'cpu:0', 'auto:0', 'mps-or-what'])
 def test_unknown_devices_fail(spec):
     with pytest.raises(ValueError, match='unknown device'):
         dev.resolve_device(spec)
@@ -94,7 +115,7 @@ def parse(*argv):
 def test_the_options_default_to_auto_without_a_claim(gpus):
     gpus(0)
     args = parse()
-    assert (args.device, args.claim_gpu) == ('auto', False)
+    assert (args.device, args.claim_gpu) == (dev.DeviceSpec(dev.DeviceChoice.AUTO), False)
     assert dev.device_from_arguments(args) == torch.device('cpu')
 
 
@@ -102,6 +123,12 @@ def test_the_options_reach_resolve_device(gpus, fake_safe_gpu):
     gpus(2)
     assert dev.device_from_arguments(parse('--device', 'cuda:1')) == torch.device('cuda:1')
     assert dev.device_from_arguments(parse('--claim-gpu')) == torch.device('cuda') and fake_safe_gpu == [True]
+
+
+def test_an_unknown_device_option_fails_while_parsing(capsys):
+    with pytest.raises(SystemExit):
+        parse('--device', 'gpu')
+    assert "unknown device 'gpu'" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize('argv', [['--gpu-id', '0'], ['--set-gpu']])

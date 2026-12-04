@@ -9,7 +9,7 @@ from typing import Union, Tuple, List
 
 import torch.cuda
 
-from pero_ocr.device import AUTO, resolve_device
+from pero_ocr.device import DeviceChoice, resolve_device
 from pero_ocr.utils import compose_path, config_get_list
 from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
 import pero_ocr.core.crop_engine as cropper
@@ -621,7 +621,7 @@ def get_prob(best_ids, best_probs):
 
 
 def get_default_device():
-    return resolve_device(AUTO)
+    return resolve_device(DeviceChoice.AUTO)
 
 
 class PageParser(object):

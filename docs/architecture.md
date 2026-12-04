@@ -211,7 +211,7 @@ The package:
 | `pero_ocr/layout_engines/` | the layout engines and their helpers |
 | `pero_ocr/ocr_engine/` | the OCR engines |
 | `pero_ocr/decoding/` | the decoders and the language model wrapper |
-| `pero_ocr/device.py` | how the torch device is chosen: `PageParser`'s default and the scripts' `--device` / `--claim-gpu` |
+| `pero_ocr/device.py` | how the torch device is chosen: the official choices `DeviceChoice` (auto, cpu, cuda; `DeviceSpec` adds the GPU number), `PageParser`'s default and the scripts' `--device`; claiming a free GPU with safe-gpu (`--claim-gpu`) is an extra outside them |
 | `pero_ocr/music/` | the music export |
 | `user_scripts/` | the command line tools |
 
