@@ -27,6 +27,7 @@ class BaseEngineLineOCR(object):
             self.checkpoint = realpath(join(dirname(json_def), self.config['checkpoint']))
 
         self.characters = tuple(self.config['characters'])
+        self.token_separator = ''
 
         self.output_substitution = None
         if 'output_substitution_table' in self.config:

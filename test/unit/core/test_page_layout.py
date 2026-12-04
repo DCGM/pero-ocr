@@ -74,6 +74,18 @@ def test_calculate_confidences_without_logits():
     assert line.transcription_confidence is None
 
 
+def test_lines_of_tokens_get_no_confidences_and_no_warning(caplog):
+    """Confidences are computed per character; a transcription of tokens joined by a separator (an OCR json's
+    token_separator, e.g. music in LMX) does not align with its logits, which have a row per token."""
+    line = TextLine(id='l1', transcription='measure clef:G2', logits=sparse.csc_matrix(np.ones((3, 4))),
+                    characters=['measure', 'clef:G2', '​', ''], token_separator=' ')
+    with caplog.at_level('WARNING'):
+        line.calculate_confidences(default_transcription_confidence=0.5)
+    assert line.character_confidences is None
+    assert line.transcription_confidence == 0.5
+    assert caplog.records == []
+
+
 def test_calculate_confidences(layout):
     line = layout.regions[0].lines[0]
     assert len(line.character_confidences) == len(line.transcription)

@@ -573,7 +573,8 @@ class PageOCR:
                                 transcription=line_transcription,
                                 logits=line_logits,
                                 characters=self.ocr_engine.characters,
-                                logit_coords=line_logit_coords)
+                                logit_coords=line_logit_coords,
+                                token_separator=self.ocr_engine.token_separator)
             new_line.calculate_confidences(default_transcription_confidence=self.default_confidence)
 
             if not self.update_transcription_by_confidence:
@@ -613,6 +614,7 @@ class PageOCR:
         line.logits = new_line.logits
         line.characters = new_line.characters
         line.logit_coords = new_line.logit_coords
+        line.token_separator = new_line.token_separator
         line.character_confidences = new_line.character_confidences
         line.transcription_confidence = new_line.transcription_confidence
 
