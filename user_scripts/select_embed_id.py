@@ -15,7 +15,7 @@ import sys
 from sklearn.cluster import KMeans
 
 from pero_ocr.core.layout import PageLayout
-from pero_ocr.device import choose_devices, devices_option, resolve_device
+from pero_ocr.device import DeviceSpec, claim_gpus, devices_option, resolve_device
 from pero_ocr.document_ocr.page_parser import PageParser
 from pero_ocr.utils import compose_path
 
@@ -55,7 +55,8 @@ def main():
     config = configparser.ConfigParser()
     config.read(args.config)
 
-    device = resolve_device(choose_devices(args.device, claim=1 if args.claim_gpu else 0)[0])
+    devices = claim_gpus(1) if args.claim_gpu else (args.device or [DeviceSpec()])  # one: checked with the options
+    device = resolve_device(devices[0])
     page_parser = PageParser(config, config_path=os.path.dirname(args.config), device=device)
     page_parser.ocr.ocr_engine.batch_size = args.batch_size
     page_parser.ocr.ocr_engine.max_input_horizontal_pixels = 480 * args.batch_size

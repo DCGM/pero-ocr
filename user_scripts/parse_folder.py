@@ -17,7 +17,7 @@ from multiprocessing import Pool
 
 from pero_ocr import utils  # noqa: F401 -- there is code executed upon import here.
 from pero_ocr.core.layout import PageLayout
-from pero_ocr.device import choose_devices, devices_option, resolve_device
+from pero_ocr.device import DeviceSpec, claim_gpus, devices_option, resolve_device
 from pero_ocr.document_ocr.page_parser import PageParser
 
 
@@ -273,7 +273,8 @@ def main():
     setup_logging(config['PARSE_FOLDER'])
     logger = logging.getLogger()
 
-    device = resolve_device(choose_devices(args.device, claim=1 if args.claim_gpu else 0)[0])
+    devices = claim_gpus(1) if args.claim_gpu else (args.device or [DeviceSpec()])  # one: checked with the options
+    device = resolve_device(devices[0])
 
     page_parser = PageParser(config, config_path=os.path.dirname(config_path), device=device)
 

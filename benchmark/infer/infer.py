@@ -141,7 +141,7 @@ import threading
 import time
 import zipfile
 
-from pero_ocr.device import DeviceChoice, DeviceSpec, choose_devices, cuda_visible_value, devices_option
+from pero_ocr.device import DeviceChoice, DeviceSpec, claim_gpus, cuda_visible_value, devices_option
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(1, os.path.dirname(HERE))  # benchmark/: records.py
@@ -304,7 +304,8 @@ def unit_gpus(args):
     the GPUs of --device (numbered among the GPUs this process sees, pero_ocr/device.py) or the N GPUs --claim-gpus N
     claims with safe-gpu, held until the run ends."""
     try:
-        gpus = [cuda_visible_value(d) for d in choose_devices(args.device, args.claim_gpus or 0, DEFAULT_DEVICE)]
+        devices = claim_gpus(args.claim_gpus) if args.claim_gpus else (args.device or [DEFAULT_DEVICE])
+        gpus = [cuda_visible_value(d) for d in devices]
         decoder_gpus = gpus if args.decoder_device is None else [cuda_visible_value(d) for d in args.decoder_device]
     except (RuntimeError, ValueError) as e:
         sys.exit(str(e))
@@ -888,8 +889,11 @@ def main():
     if args.keep_torchscript_fuser and not args.out:
         sys.exit('--keep-torchscript-fuser: only in a free run (--out); official runs are made with the fuser off')
 
-    if args.claim_gpus is not None and args.claim_gpus < 1:
-        sys.exit('--claim-gpus must be at least 1')
+    if args.claim_gpus is not None:
+        if args.claim_gpus < 1:
+            sys.exit('--claim-gpus must be at least 1')
+        if args.device is not None:
+            sys.exit('--claim-gpus or --device, not both')
     if args.exact:
         # a unit process: it runs its units on its one GPU
         if (args.device and len(args.device) > 1) or args.claim_gpus is not None or args.decoder_device:

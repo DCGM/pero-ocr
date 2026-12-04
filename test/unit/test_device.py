@@ -1,6 +1,6 @@
-"""pero_ocr.device: how the torch devices are chosen, for any number of them (parse_devices, choose_devices,
-claim_gpus, resolve_device, cuda_visible_value). The GPU cases run on any machine: torch's view of the GPUs is
-replaced. The scripts' options, which allow one device, are tested in test/cli/test_device_options.py."""
+"""pero_ocr.device: how the torch devices are chosen, for any number of them (parse_devices, claim_gpus,
+resolve_device, cuda_visible_value). The GPU cases run on any machine: torch's view of the GPUs is replaced. The
+scripts' options, which allow one device, are tested in test/cli/test_device_options.py."""
 import sys
 import types
 
@@ -101,24 +101,6 @@ def test_claim_gpus_without_safe_gpu_names_the_extra(monkeypatch):
     monkeypatch.setitem(sys.modules, 'safe_gpu', None)  # import fails as if it were not installed
     with pytest.raises(RuntimeError, match=r'pero-ocr\[safe-gpu\]'):
         dev.claim_gpus(1)
-
-
-def test_choose_devices_gives_the_devices_or_the_default():
-    two = dev.parse_devices('cuda:0,cuda:1')
-    assert dev.choose_devices(two) == two
-    assert dev.choose_devices() == [dev.DeviceSpec()]
-    assert dev.choose_devices(default=dev.DeviceSpec(dev.DeviceChoice.CUDA)) == [dev.DeviceSpec(dev.DeviceChoice.CUDA)]
-
-
-def test_choose_devices_claims_n_gpus(fake_safe_gpu):
-    assert dev.choose_devices(claim=3) == dev.parse_devices('cuda:0,cuda:1,cuda:2') and fake_safe_gpu == [True]
-
-
-@pytest.mark.parametrize('spec', ['auto', 'cpu', 'cuda', 'cuda:0'])
-def test_claiming_with_a_device_is_refused(fake_safe_gpu, spec):
-    with pytest.raises(ValueError, match='not together'):
-        dev.choose_devices(dev.parse_devices(spec), claim=1)
-    assert fake_safe_gpu == []
 
 
 def test_device_lists_parse():

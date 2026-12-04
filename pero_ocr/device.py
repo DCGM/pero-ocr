@@ -9,9 +9,9 @@ The official choices (DeviceChoice, written as torch's device strings; a DeviceS
 
 Claiming GPUs (claim_gpus) is an extra outside these choices: safe-gpu (``pip install pero-ocr[safe-gpu]``) claims
 GPUs that no process uses, for machines shared with other jobs, and restricts CUDA_VISIBLE_DEVICES to them for the
-rest of the process. It replaces choosing the devices, so it goes only without them.
+rest of the process. It replaces choosing the devices: a program's options take either.
 
-Everything here works on lists of devices (parse_devices, devices_option, claim_gpus, choose_devices), for any number
+Everything here works on lists of devices (parse_devices, devices_option, claim_gpus), for any number
 of them; how many a program uses is decided by its own options: the scripts run on one device, the benchmark spreads
 its units over several GPUs, each unit in a process that sees one of them (cuda_visible_value).
 """
@@ -109,19 +109,6 @@ def claim_gpus(n: int = 1) -> List[DeviceSpec]:
     safe_gpu.claim_gpus(nb_gpus=n, logger=logger)
     logger.info(f'claimed GPU(s) {",".join(str(g) for g in safe_gpu.gpu_owner.devices_taken)} (safe-gpu)')
     return [DeviceSpec(DeviceChoice.CUDA, i) for i in range(n)]
-
-
-def choose_devices(devices: Optional[List[DeviceSpec]] = None, claim: int = 0,
-                   default: DeviceSpec = DeviceSpec()) -> List[DeviceSpec]:
-    """The devices to run on: ``devices`` (None: not given, [default]), or with ``claim`` that many GPUs claimed with
-    safe-gpu (claim_gpus), which choose the GPUs themselves, so not together with ``devices``. How many devices a
-    program can use is its own option logic."""
-    if claim:
-        if devices is not None:
-            raise ValueError('claiming GPUs chooses them itself: not together with a device '
-                             f'({",".join(str(d) for d in devices)})')
-        return claim_gpus(claim)
-    return list(devices) if devices is not None else [default]
 
 
 def cuda_visible_value(spec: DeviceSpec) -> str:
