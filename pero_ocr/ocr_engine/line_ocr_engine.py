@@ -3,13 +3,14 @@ from __future__ import print_function
 
 import json
 import numpy as np
-from os.path import isabs, realpath, join, dirname
+from os.path import dirname
 from scipy import sparse
 import torch
 
 from .softmax import softmax
 
 from pero_ocr.sequence_alignment import levenshtein_distance
+from pero_ocr.utils.paths import compose_path
 from pero_ocr.music.output_translator import OutputTranslator
 
 
@@ -21,10 +22,7 @@ class BaseEngineLineOCR(object):
         self.line_px_height = self.config['line_px_height']
         self.line_vertical_scale = self.config['line_vertical_scale']
 
-        if isabs(self.config['checkpoint']):
-            self.checkpoint = self.config['checkpoint']
-        else:
-            self.checkpoint = realpath(join(dirname(json_def), self.config['checkpoint']))
+        self.checkpoint = compose_path(self.config['checkpoint'], dirname(json_def))  # relative to the json
 
         self.characters = tuple(self.config['characters'])
         self.token_separator = ''

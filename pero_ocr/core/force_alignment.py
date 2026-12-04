@@ -8,7 +8,7 @@
 import numpy as np
 import typing
 
-from pero_ocr.utils import jit
+from pero_ocr.utils.jit import jit
 
 
 def force_align(neg_logprobs: np.ndarray, symbols_seq: typing.List[int], blank_symbol: int, return_seq_positions=False) -> typing.List[int]:

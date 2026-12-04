@@ -1,14 +1,17 @@
 import json
 import logging
+import pickle
 import sys
 import time
+import zipfile
 
 import torch
 from torch.nn import functional as F
 
 from brnolm.language_models import language_model
 
-from pero_ocr.utils import compose_path
+from pero_ocr.utils.paths import model_path
+from pero_ocr.utils.paths import compose_path
 from .decoders import GreedyDecoder, CTCPrefixLogRawNumpyDecoder, BLANK_SYMBOL
 from .lm_wrapper import LMWrapper
 
@@ -24,26 +27,50 @@ def get_ocr_charset(fn):
     return chars
 
 
-def construct_lm(path, config_path=''):
+def torchscript_import(path, device):
+    """A language model in brnolm's torchscript format (a zip of ``decoder.zip``, ``model.zip`` and
+    ``vocabulary.pickle``), loaded straight onto ``device``, whatever device its weights were saved on.
+
+    brnolm's own ``torchscript_import`` loads the parts without ``map_location``: a model saved on a GPU lands on that
+    GPU (taking memory there, failing without CUDA) and has to be copied from GPU to GPU afterwards, which gives
+    wrong weights without an error on a machine whose peer-to-peer copies are broken (#96)."""
     try:
-        lm = language_model.torchscript_import(compose_path(path, config_path))
+        with zipfile.ZipFile(path) as zip_f:
+            with zip_f.open('decoder.zip') as decoder_f:
+                decoder = torch.jit.load(decoder_f, map_location=device)
+            with zip_f.open('model.zip') as model_f:
+                model = torch.jit.load(model_f, map_location=device)
+            with zip_f.open('vocabulary.pickle') as vocab_f:
+                vocab = pickle.load(vocab_f)
+    except zipfile.BadZipFile as e:
+        raise language_model.UnreadableModelError(e)
+
+    return language_model.LanguageModel(model, decoder, vocab)
+
+
+def construct_lm(path, config_path='', *, device):
+    """The language model ``path`` in the version for ``device`` (pero_ocr.utils.paths.model_path: ``path`` on a GPU,
+    ``path.cpu`` on the CPU), loaded onto ``device``, as every model is: never copied from one GPU to another."""
+    path = model_path(compose_path(path, config_path), device, model=f'language model {path}')
+    try:
+        lm = torchscript_import(path, device)
     except Exception as e:
         logger.warning('WARNING: Failed to load model as TorchScript file, original error:\n')
         logger.warning(f'{e}\n')
         logger.warning('WARNING: Attempting to load as a plain torch-pickled model...\n')
-        lm = torch.load(compose_path(path, config_path), map_location=torch.device('cpu'))
+        lm = torch.load(path, map_location=device)
 
     lm._unused_prefix_len = 2
 
     return lm
 
 
-def lm_factory(config, config_path=''):
+def lm_factory(config, device, config_path=''):
     lm_key = 'LM'
     if lm_key not in config:
         return None
 
-    return construct_lm(config[lm_key], config_path=config_path)
+    return construct_lm(config[lm_key], config_path=config_path, device=device)
 
 
 def decoder_factory(config, characters, device, allow_no_decoder=True, config_path=''):
@@ -59,7 +86,7 @@ def decoder_factory(config, characters, device, allow_no_decoder=True, config_pa
             raise ValueError("Missing LM_SCALE key in the config")
 
         insertion_bonus = config.getfloat('INSERTION_BONUS', fallback=0.0)
-        lm = lm_factory(config, config_path=config_path)
+        lm = lm_factory(config, device, config_path=config_path)
         if lm is not None:
             lm = LMWrapper(lm, full_characters[:-1], device)
 

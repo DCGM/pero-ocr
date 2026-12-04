@@ -6,6 +6,7 @@ from torch import nn
 import numpy as np
 from functools import partial
 from .line_ocr_engine import BaseEngineLineOCR
+from pero_ocr.utils.paths import model_path
 import sys
 
 
@@ -51,9 +52,7 @@ class PytorchEngineLineOCR(BaseEngineLineOCR):
         return self.model.embeddings_layer.weight.shape[0] - 1
 
     def _load_exported_model(self):
-        if self.device.type == "cpu":
-            self.checkpoint += ".cpu"
-
+        self.checkpoint = model_path(self.checkpoint, self.device, model=f'OCR model {self.checkpoint}')
         self.model = torch.jit.load(self.checkpoint, map_location=self.device)
         self.model = self.model.to(self.device)
 

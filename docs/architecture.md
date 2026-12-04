@@ -213,7 +213,9 @@ The package:
 | `pero_ocr/layout_engines/` | the layout engines and their helpers |
 | `pero_ocr/ocr_engine/` | the OCR engines |
 | `pero_ocr/decoding/` | the decoders and the language model wrapper |
-| `pero_ocr/device.py` | how the torch device is chosen: the official choices `DeviceChoice` (auto, cpu, cuda; `DeviceSpec` adds the GPU number), `PageParser`'s default, the scripts' `--device` and the benchmark's GPUs (`benchmark/infer/infer.py`); claiming a free GPU with safe-gpu (`--claim-gpu`) is an extra outside them |
+| `pero_ocr/utils/device.py` | how the torch device is chosen: the official choices `DeviceChoice` (auto, cpu, cuda; `DeviceSpec` adds the GPU number), `PageParser`'s default, the scripts' `--device` and the benchmark's GPUs (`benchmark/infer/infer.py`); claiming a free GPU with safe-gpu (`--claim-gpu`) is an extra outside them |
+| `pero_ocr/utils/paths.py` | where pero-ocr finds the files its configs name: `compose_path` resolves a configured path against the config's folder (the OCR checkpoint against its json's), `model_path` then picks the version for the device: the GPU version (the configured name) on a GPU, the CPU version (the name + `.cpu`) on the CPU, never the other; every loader but YOLO's uses them |
+| `pero_ocr/utils/config.py`, `pero_ocr/utils/jit.py` | `config_get_list` (a JSON list option of a config section); numba's `jit`, or a stand-in when numba is missing |
 | `pero_ocr/music/` | the music export |
 | `user_scripts/` | the command line tools |
 
@@ -221,9 +223,15 @@ The package:
 
 pero-ocr loads its networks as TorchScript modules (the YOLO detector aside, which ultralytics loads) and calls only
 the methods below, so any model exported to TorchScript with them works without a change of code. Images reach the networks with the channels in the order OpenCV
-reads them (BGR) and, unless said otherwise, as float values from 0 to 1. On the CPU, the CTC, transformer and
-ParseNet engines load the file with `.cpu` appended to its name (`<checkpoint>.cpu`), the region sorter the file with
-`cuda` in its name replaced by `cpu`.
+reads them (BGR) and, unless said otherwise, as float values from 0 to 1.
+
+Every model is loaded in the version for the device it runs on (`pero_ocr/utils/paths.py`, `model_path`): on a GPU the file
+the config or json names (its GPU version), on the CPU that name with `.cpu` appended (its CPU version). A model has
+the versions its author delivered; the other device's file is never tried, and a missing version fails with an error
+that says so. A name that itself ends with `.cpu` is refused. An export that runs on both devices is delivered under
+both names (a copy or a hard link). The exception is the YOLO detector (`LAYOUT_YOLO`): an ultralytics `.pt`
+checkpoint holds no code and is always loaded on the CPU in float32 and then moved, so it is one file for both
+devices.
 
 | engine | called as | input | output |
 |---|---|---|---|
@@ -231,7 +239,7 @@ ParseNet engines load the file with `.cpu` appended to its name (`<checkpoint>.c
 | transformer OCR (`exported: true`) | `encode(x)`, `adapt(encoded)`, then `decode_step(encoded, prefix)` once per character | `docs/custom-models.md`, "A transformer model" | logits of the next character `[lines, characters + 2]` |
 | ParseNet (`LAYOUT_CNN`) | `model(x)` | `x`: `[1, 3, height, width]`, the page scaled down, padded to multiples of 64 | a pair whose first item is the maps `[1, 5, height, width]`: text height above and below the baseline (in map pixels), baseline probability, baseline end points, region borders |
 | region sorter (`REGION_SORTER_TRANSFORMER`) | `model(boxes, query_types, image)` | `boxes`: `[1, MAX_BBOX_COUNT, 4]` float, each region's `left, top, right, bottom` relative to the page size (0 to 1), zero padded; `query_types`: `[1, MAX_BBOX_COUNT]` int64, region or padding; `image`: `[1, 3, h, w]` uint8, the page resized to the configured size | `[MAX_BBOX_COUNT, MAX_BBOX_COUNT]` scores of which region follows which; the order is the most likely path through them |
-| language model (`[DECODER] LM`) | a brnolm model exported to TorchScript (loaded with brnolm's `torchscript_import`): `model.init_hidden(batch)`, `model(x, h)`, `decoder(h)`, and its `vocab` | `x`: `[batch, 1]` int64, the next character as an index of `vocab` (characters, with `</s>` and the line start); `h`: the state | `model` returns the new state, `decoder` the log-probabilities of the next character over `vocab` |
+| language model (`[DECODER] LM`) | a brnolm model exported to TorchScript (brnolm's `torchscript_export`; pero-ocr loads its parts straight onto the device, `decoding_itf.torchscript_import`): `model.init_hidden(batch)`, `model(x, h)`, `decoder(h)`, and its `vocab` | `x`: `[batch, 1]` int64, the next character as an index of `vocab` (characters, with `</s>` and the line start); `h`: the state | `model` returns the new state, `decoder` the log-probabilities of the next character over `vocab` |
 
 What an OCR model gets as input, how it must be trained, exported and described, and how to check it
 (`check-ocr-model`): `docs/custom-models.md`. The tiny models of the tests (`test/tiny_models.py`) implement each of these

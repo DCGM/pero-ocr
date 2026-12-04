@@ -139,10 +139,22 @@ def test_checkpoint_path_relative_to_json(tmp_path, cpu, ctc_json):
     assert engine.checkpoint == str(target / 'model.pt.cpu')
 
 
+def test_the_cpu_version_is_next_to_the_name_the_json_gives_not_next_to_a_symlinks_target(tmp_path, cpu, ctc_json):
+    """A checkpoint that is a symlink is not followed: its CPU version is the json's name + '.cpu' in the json's folder
+    (pero_ocr.utils.paths.compose_path, pero_ocr.utils.paths.model_path), as for every other model."""
+    store, engine_dir = tmp_path / 'store', tmp_path / 'engine'
+    store.mkdir()
+    shutil.copytree(os.path.dirname(ctc_json), engine_dir)
+    os.replace(engine_dir / 'model.pt', store / 'model.pt')
+    os.symlink(store / 'model.pt', engine_dir / 'model.pt')  # the GPU version: a symlink into the store
+    engine = PytorchEngineLineOCR(str(engine_dir / 'ocr_engine.json'), cpu)  # store/ has no model.pt.cpu
+    assert engine.checkpoint == str(engine_dir / 'model.pt.cpu')
+
+
 def test_cpu_requires_cpu_checkpoint(tmp_path, cpu):
     json_path = tiny_models.write_ctc(str(tmp_path))
     os.remove(os.path.join(str(tmp_path), 'model.pt.cpu'))
-    with pytest.raises(Exception):
+    with pytest.raises(FileNotFoundError, match='has no CPU version'):
         PytorchEngineLineOCR(json_path, cpu)
 
 

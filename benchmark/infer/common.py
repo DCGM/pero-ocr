@@ -37,7 +37,7 @@ def device():
     unit fails without one instead of running on the CPU."""
     global _device
     if _device is None:
-        from pero_ocr.device import resolve_device
+        from pero_ocr.utils.device import resolve_device
         _device = resolve_device(DEVICE)
     return _device
 

@@ -2,16 +2,16 @@ import numpy as np
 import cv2
 import torch
 
+from pero_ocr.utils.paths import model_path as device_model_path
+
 class Net(object):
 
     def __init__(self, model_path, device, max_mp=5):
         self.max_megapixels = max_mp if max_mp is not None else 5
 
         self.device = device
-        if self.device.type == "cpu":
-            model_path += ".cpu"
-
         if model_path is not None:
+            model_path = device_model_path(model_path, self.device, model=f'layout model {model_path}')
             self.net = torch.jit.load(model_path, map_location=self.device)
         else:
             self.net = None

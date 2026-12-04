@@ -223,6 +223,37 @@ def test_relative_paths_resolve_against_config_path(tmp_path, cpu):
     assert texts(parser.process_page(PAGE, new_page())) == ['a'] * 3
 
 
+def test_the_cpu_version_is_found_next_to_the_resolved_path(tmp_path, cpu, monkeypatch):
+    """pero_ocr.utils.paths.model_path appends '.cpu' to the path resolved against the config (or the OCR json), never
+    to a path relative to the working directory: an engine folder with only CPU versions runs from another folder, whose
+    decoy files of the same names are never read."""
+    import os
+    model_dir = tmp_path / 'engine'
+    tiny_models.write_ctc(str(model_dir / 'ocr'))
+    tiny_models.write_parsenet(str(model_dir / 'layout'))
+    tiny_models.write_lm(str(model_dir / 'lm'))
+    tiny_models.write_region_sorter(str(model_dir / 'sorter'))
+    for name in ('ocr/model.pt', 'layout/model.pt', 'lm/model.pt', 'sorter/model.pt'):
+        os.remove(model_dir / name)  # only the CPU versions are left
+    elsewhere = tmp_path / 'elsewhere'
+    for name in ('ocr/model.pt.cpu', 'layout/model.pt.cpu', 'lm/model.pt.cpu', 'sorter/model.pt.cpu'):
+        (elsewhere / name).parent.mkdir(parents=True, exist_ok=True)
+        (elsewhere / name).write_bytes(b'a decoy: not a model')
+    monkeypatch.chdir(elsewhere)
+    sorter = ('\n[LAYOUT_PARSER_2]\nMETHOD = REGION_SORTER_TRANSFORMER\nMODEL_PATH = ./sorter/model.pt\n'
+              'MAX_BBOX_COUNT = 32\nIMAGE_WIDTH = 64\nIMAGE_HEIGHT = 64\nUSE_CPU = yes\n')
+    config = full_config('layout/model.pt', 'ocr/ocr_engine.json', extra=LM_DECODER + sorter)
+    config['PAGE_PARSER']['RUN_DECODER'] = 'yes'
+    config['LAYOUT_PARSER_1'] = config['LAYOUT_PARSER']
+    config.remove_section('LAYOUT_PARSER')
+    parser = pp.PageParser(config, device=cpu, config_path=str(model_dir))
+    sorter_engine = parser.layout_parsers['2']  # the stages are keyed by their section's number
+    assert os.path.normpath(sorter_engine.model_path) == str(model_dir / 'sorter' / 'model.pt.cpu')
+    assert parser.ocrs['-1'].ocr_engine.checkpoint == str(model_dir / 'ocr' / 'model.pt.cpu')
+    assert parser.decoder is not None
+    assert texts(parser.process_page(PAGE, new_page())) == ['a'] * 3
+
+
 # --- contracts between the stages ---------------------------------------------------------------------------------
 # Each engine is frozen and tested on its own input; these check that what one stage hands over is what the next one
 # can use.

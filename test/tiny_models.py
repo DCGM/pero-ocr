@@ -289,7 +289,8 @@ class _LanguageModelParts:
 
 
 def _save_script(module: nn.Module, path: str) -> str:
-    """Save as torchscript; the engines append '.cpu' to the path on CPU, so write both."""
+    """Save as torchscript under both versions' names: the GPU version ``path`` and the CPU version ``path.cpu``
+    (pero_ocr.utils.paths.model_path); the stand-ins run on either device."""
     scripted = torch.jit.script(module.eval())
     scripted.save(path)
     shutil.copyfile(path, path + '.cpu')
@@ -362,20 +363,15 @@ def write_lm(directory: str, characters=CHARACTERS) -> str:
     parts = _LanguageModelParts(TinyLMModel(len(vocab_list)).eval(), TinyLMDecoder(preferences).eval(), vocab)
     path = os.path.join(directory, 'model.pt')
     torchscript_export(parts, path)
+    shutil.copyfile(path, path + '.cpu')  # the CPU version (pero_ocr.utils.paths.model_path)
     return path
 
 
-def write_region_sorter(directory: str, name: str = 'model-cuda.pt') -> str:
-    """Write a torchscript reading-order model, return the path a config names (by default model-cuda.pt).
-
-    TransformerRegionSorter replaces 'cuda' with 'cpu' in the file name when it runs on CPU, so write both, like the
-    files of the real models (one file when the name has no 'cuda')."""
+def write_region_sorter(directory: str, name: str = 'model.pt') -> str:
+    """Write a torchscript reading-order model under both versions' names (``name`` and ``name.cpu``), return the
+    path a config names."""
     os.makedirs(directory, exist_ok=True)
-    path = os.path.join(directory, name)
-    torch.jit.script(TinyRegionSorter().eval()).save(path)
-    if 'cuda' in name:
-        shutil.copyfile(path, os.path.join(directory, name.replace('cuda', 'cpu')))
-    return path
+    return _save_script(TinyRegionSorter(), os.path.join(directory, name))
 
 
 WRITERS = {

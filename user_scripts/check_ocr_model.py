@@ -9,16 +9,21 @@ Prints one line per check (PASS, WARN, FAIL) and exits with 1 if any check fails
 import argparse
 import json
 import os
+import re
 import sys
+import zipfile
+from collections import Counter
 
 import cv2
 import Levenshtein
 import numpy as np
 import torch
 
-from pero_ocr.device import claim_gpus, devices_option, parse_devices, resolve_device
+from pero_ocr.utils.device import claim_gpus, devices_option, parse_devices, resolve_device
+from pero_ocr.utils.paths import CPU_SUFFIX, cpu_model_path
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
 from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
+from pero_ocr.utils.paths import compose_path
 
 REQUIRED_KEYS = ('checkpoint', 'characters', 'line_px_height', 'line_vertical_scale', 'net_name')
 OPTIONAL_KEYS = ('exported', 'embed_id', 'embed_num', 'max_line_width', 'output_substitution_table',
@@ -28,6 +33,9 @@ CTC_SUBSAMPLING = 4  # input pixels per output position, assumed for every CTC n
 TRANSFORMER_MIN_WIDTH = 1088  # the transformer engine pads narrower batches to this width (fixed in the code, #141)
 TEST_WIDTHS = (24, 200, 700, 1500)  # widths of the generated test crops, in pixels
 WORST_LINES = 5
+# a device written into TorchScript code: torch.device("cuda:1") or torch.device("cuda", 0) (from device=..., .to(...)),
+# torch.cuda(x) or torch.cpu(x) (from x.cuda(), x.cpu())
+FIXED_DEVICE = re.compile(rb'torch\.device\("([a-z]+(?::\d+)?)"(?:, (\d+))?\)|torch\.(cuda|cpu)\(')
 
 
 class Report:
@@ -113,10 +121,68 @@ def check_json(json_path, method, report):
 
 
 def model_file(json_path, config, device):
-    checkpoint = config['checkpoint']
-    if not os.path.isabs(checkpoint):
-        checkpoint = os.path.realpath(os.path.join(os.path.dirname(json_path), checkpoint))
-    return checkpoint + '.cpu' if device.type == 'cpu' else checkpoint
+    """The file pero-ocr loads on ``device`` (pero_ocr.utils.paths.model_path): the checkpoint (the GPU version) on a GPU,
+    the checkpoint + '.cpu' (the CPU version) on the CPU."""
+    checkpoint = compose_path(config['checkpoint'], os.path.dirname(json_path))  # relative to the json, as the engines
+    return cpu_model_path(checkpoint) if device.type == 'cpu' else checkpoint
+
+
+def check_versions(json_path, config, report):
+    """The versions the model has (a GPU version, the checkpoint; a CPU version, its name + '.cpu'): either is enough,
+    the model then runs only on that device. False when it cannot be run at all."""
+    if config['checkpoint'].endswith(CPU_SUFFIX):
+        report.fail(f'json: checkpoint {config["checkpoint"]!r} ends with {CPU_SUFFIX!r}; it names the GPU version, the '
+                    f'CPU version is that name with {CPU_SUFFIX!r} appended')
+        return False
+    gpu, cpu = model_file(json_path, config, torch.device('cuda')), model_file(json_path, config, torch.device('cpu'))
+    if not os.path.isfile(gpu) and not os.path.isfile(cpu):
+        report.fail(f'files: neither {os.path.basename(gpu)} (GPU version) nor {os.path.basename(cpu)} (CPU version) '
+                    f'is there')
+        return False
+    for name, path, where in (('GPU', gpu, 'the CPU'), ('CPU', cpu, 'a GPU')):
+        if not os.path.isfile(path):
+            report.warn(f'files: no {name} version ({os.path.basename(path)}): the model runs only on {where}')
+    return True
+
+
+def fixed_devices(path):
+    """The devices written into the code of a TorchScript file, counted; empty for a file without them or that is not
+    a TorchScript zip (e.g. a state dict). Reads the zip only."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            found = Counter()
+            for name in z.namelist():
+                if '/code/' in name and name.endswith('.py'):
+                    for device, index, call in FIXED_DEVICE.findall(z.read(name)):
+                        found[(device + (b':' + index if index else b'') or call).decode()] += 1
+            return found
+    except (zipfile.BadZipFile, OSError):
+        return Counter()
+
+
+def check_fixed_device(json_path, config, report):
+    """A model whose code fixes a device (device="cuda:0", .to("cuda"), .cuda(), .cpu(), or tracing, which writes the
+    device of the traced run into the code wherever it created a tensor) fails on every other device: the GPU file
+    with cuda:0 on any GPU but the first visible one, with cpu on every GPU; a .cpu file fixing cpu is fine, pero-ocr
+    runs it only on the CPU."""
+    for device in (torch.device('cuda'), torch.device('cpu')):
+        path = model_file(json_path, config, device)
+        if not os.path.isfile(path):
+            continue
+        fixed = fixed_devices(path)
+        wrong = {d: n for d, n in fixed.items() if device.type == 'cuda' or d != 'cpu'}
+        if wrong:
+            names = ', '.join(f'{d} ({n}x)' for d, n in sorted(wrong.items()))
+            where = 'on every GPU' if 'cpu' in wrong else 'on the CPU and on any GPU but the first visible one'
+            if device.type == 'cpu':
+                where = 'on the CPU'
+            report.fail(f'files: {os.path.basename(path)} fixes the device in its code: {names}; the tensors it '
+                        f'creates stay there, so it fails {where}. Export it so that it creates tensors on the '
+                        f'device of its input (device=x.device, torch.zeros_like(x), no .cuda() or .to("cuda")); '
+                        f'tracing fixes the device of every tensor the traced run created (e.g. the initial states of '
+                        f'an nn.LSTM), scripting does not')
+        else:
+            report.ok(f'files: {os.path.basename(path)} follows the device it runs on (no device fixed in its code)')
 
 
 def load_engine(json_path, method, device, report):
@@ -263,7 +329,7 @@ def check_lines(engine, images, truths, names, device, max_cer, report):
 
 
 def devices(specs, claim_gpu, report):
-    """The torch devices to check the model on: ``specs`` (DeviceSpecs, pero_ocr/device.py; a device that is not
+    """The torch devices to check the model on: ``specs`` (DeviceSpecs, pero_ocr/utils/device.py; a device that is not
     there fails the check), or by default the CPU and, when one is visible, the first GPU; with ``claim_gpu`` the CPU
     and a GPU that no process uses, claimed with safe-gpu (before anything starts CUDA)."""
     if claim_gpu:
@@ -310,14 +376,21 @@ def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None
             report.fail(f'lines: no line images in {lines_path}')
             lines = None
 
+    if not check_versions(json_path, config, report):
+        print('FAILED', flush=True)
+        return False
+    check_fixed_device(json_path, config, report)
+    explicit = device is not None or claim_gpu  # devices asked for: a missing version fails the check
     crops = test_crops(config['line_px_height'])
-    results = {}
+    results, checked = {}, False
     for dev in devices(device, claim_gpu, report):
         path = model_file(json_path, config, dev)
         if not os.path.isfile(path):
-            report.fail(f'{dev}: the model file {os.path.basename(path)} is missing (on the '
-                        f'{"CPU" if dev.type == "cpu" else "GPU"} pero-ocr loads {os.path.basename(path)})')
+            if explicit:
+                report.fail(f'{dev}: the model has no {"CPU" if dev.type == "cpu" else "GPU"} version '
+                            f'({os.path.basename(path)}), so it cannot run there')
             continue
+        checked = True
         engine = load_engine(json_path, method, dev, report)
         if engine is None:
             continue
@@ -328,6 +401,9 @@ def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None
             check_ctc_network(engine, config, dev, report)
         if check_engine(engine, crops, dev, report) and lines is not None:
             results[str(dev)] = check_lines(engine, *lines, dev, max_cer, report)
+
+    if not checked:
+        report.fail('nothing checked: the model has no version for the devices here (a GPU-only model needs a GPU)')
 
     read = [(name, texts) for name, texts in results.items() if texts is not None]
     for name, texts in read[1:]:  # every device against the first one that read the lines
@@ -355,7 +431,7 @@ def parse_arguments(argv=None):
                                               'parse-folder writes with --output-line-path')
     parser.add_argument('--device', type=devices_option, metavar='DEVICE[,DEVICE...]',
                         help='the devices to check the model on, e.g. cpu, cuda or cpu,cuda:1 (as --device of '
-                             'parse-folder: auto, cpu, cuda, cuda:N; pero_ocr/device.py). Default: the CPU, and the '
+                             'parse-folder: auto, cpu, cuda, cuda:N; pero_ocr/utils/device.py). Default: the CPU, and the '
                              'first GPU if one is visible')
     parser.add_argument('--claim-gpu', action='store_true',
                         help='check on the CPU and on a GPU that no process uses, claimed with safe-gpu (pip install '

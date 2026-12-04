@@ -26,6 +26,8 @@ import torch
 
 logger = logging.getLogger(__name__)
 
+_auto_on_cpu = False  # the last resolve_device() was auto and found no GPU
+
 
 class DeviceChoice(str, enum.Enum):
     """What runs pero-ocr; the values are the strings of the --device option."""
@@ -64,6 +66,7 @@ class DeviceSpec:
 
 def resolve_device(device: Union[DeviceSpec, DeviceChoice, str, None] = None) -> torch.device:
     """The torch device for ``device`` (a DeviceSpec, a DeviceChoice or its string; None is auto)."""
+    global _auto_on_cpu
     spec = _spec(device)
     if spec.choice is DeviceChoice.AUTO:
         chosen = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
@@ -77,7 +80,14 @@ def resolve_device(device: Union[DeviceSpec, DeviceChoice, str, None] = None) ->
             raise RuntimeError(f'device {str(spec)!r}: only {torch.cuda.device_count()} GPU(s) visible')
         chosen = torch.device('cuda', spec.index)
     logger.info(f'device: {chosen}' + (f' ({torch.cuda.get_device_name(chosen)})' if chosen.type == 'cuda' else ''))
+    _auto_on_cpu = spec.choice is DeviceChoice.AUTO and chosen.type == 'cpu'
     return chosen
+
+
+def auto_fell_back_to_cpu() -> bool:
+    """Whether the last resolve_device() was auto and, finding no GPU, chose the CPU (pero_ocr.utils.paths warns then
+    for a model that has a GPU version)."""
+    return _auto_on_cpu
 
 
 def _spec(device) -> DeviceSpec:
