@@ -30,7 +30,9 @@ CTC_SUBSAMPLING = 4  # input pixels per output position, assumed for every CTC n
 TRANSFORMER_MIN_WIDTH = 1088  # the transformer engine pads narrower batches to this width (fixed in the code, #141)
 TEST_WIDTHS = (24, 200, 700, 1500)  # widths of the generated test crops, in pixels
 WORST_LINES = 5
-FIXED_DEVICE = re.compile(rb'torch\.device\("([^"]+)"\)')  # a device written into TorchScript code
+# a device written into TorchScript code: torch.device("cuda:1") or torch.device("cuda", 0) (from device=..., .to(...)),
+# torch.cuda(x) or torch.cpu(x) (from x.cuda(), x.cpu())
+FIXED_DEVICE = re.compile(rb'torch\.device\("([a-z]+(?::\d+)?)"(?:, (\d+))?\)|torch\.(cuda|cpu)\(')
 
 
 class Report:
@@ -130,16 +132,18 @@ def fixed_devices(path):
             found = Counter()
             for name in z.namelist():
                 if '/code/' in name and name.endswith('.py'):
-                    found.update(d.decode() for d in FIXED_DEVICE.findall(z.read(name)))
+                    for device, index, call in FIXED_DEVICE.findall(z.read(name)):
+                        found[(device + (b':' + index if index else b'') or call).decode()] += 1
             return found
     except (zipfile.BadZipFile, OSError):
         return Counter()
 
 
 def check_fixed_device(json_path, config, report):
-    """A model whose code fixes a device (a traced nn.LSTM writes the device of the export into the code of its
-    initial states) fails on every other device: the GPU file with cuda:0 on any GPU but the first visible one, with
-    cpu on every GPU; a .cpu file fixing cpu is fine, pero-ocr runs it only on the CPU."""
+    """A model whose code fixes a device (device="cuda:0", .to("cuda"), .cuda(), .cpu(), or tracing, which writes the
+    device of the traced run into the code wherever it created a tensor) fails on every other device: the GPU file
+    with cuda:0 on any GPU but the first visible one, with cpu on every GPU; a .cpu file fixing cpu is fine, pero-ocr
+    runs it only on the CPU."""
     for device in (torch.device('cuda'), torch.device('cpu')):
         path = model_file(json_path, config, device)
         if not os.path.isfile(path):
@@ -153,8 +157,9 @@ def check_fixed_device(json_path, config, report):
                 where = 'on the CPU'
             report.fail(f'files: {os.path.basename(path)} fixes the device in its code: {names}; the tensors it '
                         f'creates stay there, so it fails {where}. Export it so that it creates tensors on the '
-                        f'device of its input (scripting, or device=x.device; a traced nn.LSTM fixes the device of '
-                        f'its initial states)')
+                        f'device of its input (device=x.device, torch.zeros_like(x), no .cuda() or .to("cuda")); '
+                        f'tracing fixes the device of every tensor the traced run created (e.g. the initial states of '
+                        f'an nn.LSTM), scripting does not')
         else:
             report.ok(f'files: {os.path.basename(path)} follows the device it runs on (no device fixed in its code)')
 

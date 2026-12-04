@@ -12,7 +12,7 @@ import torch
 from test import tiny_models
 from test.conftest import REPO_DIR
 from test.synthetic import text_line
-from user_scripts.check_ocr_model import check
+from user_scripts.check_ocr_model import check, fixed_devices
 
 SCRIPT = os.path.join(REPO_DIR, 'user_scripts', 'check_ocr_model.py')
 LINES = {'l1.png': 'bad cab', 'l2.png': 'dab', 'l3.png': 'cd'}
@@ -107,6 +107,55 @@ class TracedLSTM(torch.nn.Module):
     def forward(self, x):
         frames = torch.nn.functional.avg_pool1d(x.mean(2), 4, 4).permute(2, 0, 1)
         return self.out(self.lstm(frames)[0]).permute(1, 2, 0)
+
+
+class DeviceString(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + torch.zeros(1, device='cuda:1')
+
+
+class ToString(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x.to('cuda')
+
+
+class CudaCall(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x.cuda()
+
+
+class CpuCall(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x.cpu()
+
+
+class DeviceIndex(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + torch.ones(1, device=torch.device('cuda', 0))
+
+
+class FollowsTheInput(torch.nn.Module):
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + torch.zeros(1, device=x.device) + torch.zeros_like(x)
+
+
+@pytest.mark.parametrize('module, fixed', [(DeviceString, {'cuda:1': 1}), (ToString, {'cuda': 1}),
+                                           (CudaCall, {'cuda': 1}), (CpuCall, {'cpu': 1}),
+                                           (DeviceIndex, {'cuda:0': 1}), (FollowsTheInput, {})])
+def test_every_form_of_a_fixed_device_is_found(tmp_path, module, fixed):
+    """Scripted, each way of fixing a device ends up in the code; following the input does not."""
+    path = str(tmp_path / 'model.pt')
+    torch.jit.script(module().eval()).save(path)
+    assert dict(fixed_devices(path)) == fixed
+
+
+def test_tracing_fixes_the_device_of_the_tensors_it_creates(tmp_path):
+    class Creates(torch.nn.Module):
+        def forward(self, x):
+            return x + torch.zeros(x.shape[0], 1, 1, 1)
+    path = str(tmp_path / 'model.pt')
+    torch.jit.trace(Creates().eval(), torch.rand(2, 3, 4, 5)).save(path)
+    assert dict(fixed_devices(path)) == {'cpu': 1}
 
 
 def test_a_model_whose_code_fixes_the_device_fails(tmp_path, capsys):

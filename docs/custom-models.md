@@ -189,10 +189,12 @@ recommended way.
   only for a network without control flow that depends on the input, and check the result at several widths.
   Export in `eval()` mode, so that dropout and batch normalisation behave as at inference.
 - **No fixed device.** The network must create every tensor it makes itself on the device of its input
-  (`device=x.device`, or `torch.zeros_like`), never on a fixed one. pero-ocr loads the file onto the chosen device,
-  but a device written into the code stays: a model fixed to `cuda:0` fails on any other GPU (`--device cuda:1`), one
-  fixed to `cpu` on every GPU. Tracing writes the device of the export into the code wherever the traced run created a
-  tensor, e.g. the initial states of an `nn.LSTM`; scripting does not. `check-ocr-model` finds a fixed device.
+  (`device=x.device`, `torch.zeros_like(x)`), and never move tensors to a fixed device (`device="cuda"`,
+  `.to("cuda:0")`, `.cuda()`, `.cpu()`). pero-ocr loads the file onto the chosen device, but a device written into the
+  code stays: a model fixed to `cuda:0` fails on any other GPU (`--device cuda:1`), one fixed to `cpu` on every GPU.
+  Tracing writes the device of the traced run into the code wherever that run created a tensor (e.g. the initial
+  states of an `nn.LSTM`), even if the Python code did not name a device; scripting keeps what the code says.
+  `check-ocr-model` finds a fixed device.
 - **Two files.** On the GPU, pero-ocr loads the `checkpoint` of the json; on the CPU, the same name with `.cpu`
   appended (`model.pt.cpu`). A network without device-specific code (no fixed device, above) exports once, and the
   `.cpu` file is a copy; a half-precision export for the GPU needs a `float32` export for the CPU. Without the `.cpu`
