@@ -283,6 +283,7 @@ def environment():
         'torch_cuda': torch.version.cuda,
         'cudnn': torch.backends.cudnn.version(),
         'gpu': gpu_name(),
+        'cpu': cpu_name(),
     }
     env['packages'].pop('pero-ocr', None)  # the commit identifies pero-ocr
     return env
@@ -291,12 +292,39 @@ def environment():
 DEFAULT_DEVICE = DeviceSpec(DeviceChoice.CUDA)  # --device: the first GPU this process sees
 
 
+def device_list(text):
+    """--device: GPUs (cuda, cuda:N, a list), or cpu alone (a free run on the CPU, cpu_run)."""
+    specs = devices_option(text)
+    if [d.choice for d in specs] == [DeviceChoice.CPU]:
+        return specs
+    if any(d.choice is not DeviceChoice.CUDA for d in specs):
+        raise argparse.ArgumentTypeError(f'GPUs (cuda or cuda:N) or cpu alone, not {text!r}')
+    return specs
+
+
 def gpu_list(text):
-    """--device and --decoder-device: GPUs only."""
+    """--decoder-device: GPUs only."""
     specs = devices_option(text)
     if any(d.choice is not DeviceChoice.CUDA for d in specs):
-        raise argparse.ArgumentTypeError(f'the benchmark runs on GPUs: cuda or cuda:N, not {text!r}')
+        raise argparse.ArgumentTypeError(f'the decoder units run on GPUs: cuda or cuda:N, not {text!r}')
     return specs
+
+
+def cpu_run(args):
+    """--device cpu: every unit on the CPU, which loads each model's CPU version (pero_ocr/utils/paths.py)."""
+    return bool(args.device) and args.device[0].choice is DeviceChoice.CPU
+
+
+def cpu_name():
+    """The CPU of this machine (its model name and logical cores): it decides the speed of the CPU's work, the whole
+    run's in a CPU run (--device cpu), the crops' in every run."""
+    name = platform.processor() or platform.machine()
+    try:
+        with open('/proc/cpuinfo') as f:
+            name = next((line.split(':', 1)[1].strip() for line in f if line.startswith('model name')), name)
+    except OSError:
+        pass
+    return f'{name}, {os.cpu_count()} logical cores'
 
 
 def unit_gpus(args):
@@ -335,8 +363,8 @@ def gpu_driver():
 # The environment of a benchmark's records: the machine (hostname) and the software and GPU of its runs. Adding to the
 # records needs the same, unless --force-environment. hostname and gpu_driver are compared only with records that have
 # them (records made before they were recorded do not).
-ENV_KEYS = ('hostname', 'gpu_driver', 'python', 'packages', 'torch_cuda', 'cudnn', 'gpu')
-ENV_KEYS_ADDED_LATER = ('hostname', 'gpu_driver')
+ENV_KEYS = ('hostname', 'gpu_driver', 'python', 'packages', 'torch_cuda', 'cudnn', 'gpu', 'cpu')
+ENV_KEYS_ADDED_LATER = ('hostname', 'gpu_driver', 'cpu')
 
 
 def record_differences(old, record, keys):
@@ -475,7 +503,9 @@ def write_report(out, commit):
              'Processing per unit from its pages.tsv (lines a decoder decoded; empty: not recorded, e.g. derived or '
              'adopted from older records).', '',
              f"Python {env['python']}, torch {env['packages'].get('torch')} (CUDA {env['torch_cuda']}), "
-             f"numpy {env['packages'].get('numpy')}, opencv {env['packages'].get('opencv-python')}, GPU {env['gpu']}.",
+             f"numpy {env['packages'].get('numpy')}, opencv {env['packages'].get('opencv-python')}, "
+             + (f"GPU {env['gpu']}" if env['gpu'] else 'no GPU (a run on the CPU)')
+             + (f", CPU {env['cpu']}." if env.get('cpu') else '.'),
              '', '| stage | unit | pages | seconds | peak GPU MB | processed |', '|---|---|---|---|---|---|']
     lines += [f"| {k} | {n} | {p} | {f'{s:.0f}' if s != '' else ''} | {g} | {pr} |" for k, n, p, s, g, pr in rows]
     if any('(adopted from' in r[1] for r in rows):
@@ -627,8 +657,13 @@ def stop_crops(crop_thread, stop):
 
 
 def run_inline(todo, registry, dataset, out, crop_workers):
+    """Every unit in this process, one at a time; the crops alongside the layouts on a GPU, before them on the CPU (a
+    CPU run, --device cpu), where they would share the cores with the layouts and distort their times."""
     crops = [u for u in todo if u.stage == 'LINE_CROPPER']
     crop_thread, stop = None, threading.Event()
+    if crops and common.DEVICE == 'cpu':
+        cropper.run_crops(crops, registry, dataset, crop_workers, stop)
+        crops = []
     if crops:
         crop_thread = threading.Thread(target=cropper.run_crops, args=(crops, registry, dataset, crop_workers, stop))
         crop_thread.start()
@@ -805,11 +840,12 @@ def main():
     p.add_argument('--decoder-jobs', type=int, default=10,
                    help='decoder units running at the same time, in all (about one CPU core each, and their LM keeps '
                         'a GPU busy: one GPU serves about two at full speed)')
-    p.add_argument('--device', type=gpu_list, metavar='cuda|cuda:N[,cuda:M...]',
+    p.add_argument('--device', type=device_list, metavar='cuda|cuda:N[,cuda:M...]|cpu',
                    help='the GPUs to spread the layout and OCR units over, e.g. cuda:0,cuda:2, numbered among the GPUs '
                         'this process sees (CUDA_VISIBLE_DEVICES), as in parse_folder.py; each unit process sees only '
-                        'its GPU. Default cuda: every unit on the first GPU this process sees. The benchmark runs on '
-                        'GPUs only')
+                        'its GPU. Default cuda: every unit on the first GPU this process sees. cpu: a free run (--out) '
+                        'on the CPU, to compare models\' CPU versions with a GPU run: every unit, decoders included, '
+                        'one at a time in this process, with no GPU visible; official records are made on GPUs only')
     p.add_argument('--claim-gpus', type=int, metavar='N',
                    help='instead of --device: claim N GPUs nobody runs anything on (safe-gpu: pip install '
                         '"pero-ocr[safe-gpu]") and run on them, held until the run ends; fails when fewer are free. '
@@ -889,6 +925,14 @@ def main():
     if args.keep_torchscript_fuser and not args.out:
         sys.exit('--keep-torchscript-fuser: only in a free run (--out); official runs are made with the fuser off')
 
+    if cpu_run(args):
+        if not args.out:
+            sys.exit('--device cpu: only in a free run (--out); official records are made on GPUs')
+        if args.claim_gpus is not None or args.decoder_device or args.jobs != 1:
+            sys.exit('--device cpu runs every unit, decoders included, one at a time on the CPU: '
+                     'not with --claim-gpus, --decoder-device or --jobs other than 1')
+        os.environ['CUDA_VISIBLE_DEVICES'] = ''  # no GPU in this run: environment.json records none
+        common.DEVICE = 'cpu'
     if args.claim_gpus is not None:
         if args.claim_gpus < 1:
             sys.exit('--claim-gpus must be at least 1')
@@ -900,7 +944,7 @@ def main():
             sys.exit('--exact runs on one GPU: one --device, no --claim-gpus or --decoder-device')
         common.DEVICE = str((args.device or [DEFAULT_DEVICE])[0])
         gpus = []
-    elif args.list:
+    elif args.list or cpu_run(args):
         gpus = []
     else:
         args.unit_gpus = unit_gpus(args)
