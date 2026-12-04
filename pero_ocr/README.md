@@ -43,7 +43,7 @@ Only on the command line:
 
 `check-ocr-model <ocr_engine.json>` (`user_scripts/check_ocr_model.py`) checks whether pero-ocr can run an OCR model:
 its json, its files, what the network returns, and the engine on test crops; with line images, also the CER. It prints
-`PASS`, `WARN` or `FAIL` per check and exits with 1 if a check fails. What it checks and why: `docs/models.md`,
+`PASS`, `WARN` or `FAIL` per check and exits with 1 if a check fails. What it checks and why: `docs/custom-models.md`,
 "Checking a model".
 
 | option | meaning |

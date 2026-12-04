@@ -15,7 +15,7 @@ any change, and the document for the part you change (`docs/README.md` lists the
 - Before adding, changing or removing a config option, a key of the OCR model's json or a `parse-folder` option,
   read `pero_ocr/README.md`, and update it in the same change.
 - Before changing what the OCR engines give an OCR network or read from it (the line crops, the padding, the calls,
-  the json, loading the model files), read `docs/models.md`, and update it and `user_scripts/check_ocr_model.py` in the
+  the json, loading the model files), read `docs/custom-models.md`, and update it and `user_scripts/check_ocr_model.py` in the
   same change.
 - Before changing what pero-ocr reads or writes (PAGE XML, ALTO, logits, the other outputs), read
   `docs/input-and-output.md`, and update it in the same change.

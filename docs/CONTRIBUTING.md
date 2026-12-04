@@ -53,7 +53,7 @@ code, comments, docs, test data, commit messages, issues or pull requests.
     regenerated golden files;
   - a new engine, stage, network interface or output format: `docs/architecture.md`;
   - what the OCR engines give an OCR network or read from it (the crops, the padding, the calls, the json, loading the
-    model files): `docs/models.md` and, if it checks it, `check-ocr-model`;
+    model files): `docs/custom-models.md` and, if it checks it, `check-ocr-model`;
   - a known bug or odd behaviour that a document mentions: that document, when the bug is fixed.
 - **No production details in any document** (above, "The repository is public").
 

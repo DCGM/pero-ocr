@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Checks whether pero-ocr can run an OCR model: the model's json, the model files, what the network returns, and the
 engine on test crops; given line images with their texts, also how well the model reads them. What a model must
-provide is in docs/models.md.
+provide is in docs/custom-models.md.
 
     check-ocr-model path/to/ocr_engine.json [--method transformer] [--lines lines.txt [--line-images DIR]]
 

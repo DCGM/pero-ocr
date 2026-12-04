@@ -225,14 +225,14 @@ ParseNet engines load the file with `.cpu` appended to its name (`<checkpoint>.c
 
 | engine | called as | input | output |
 |---|---|---|---|
-| CTC OCR | `model(x)`, or `model(x, embed_ids)` | `docs/models.md`, "A CTC model" | logits `[lines, characters + 1, width / 4]`, the blank last |
-| transformer OCR (`exported: true`) | `encode(x)`, `adapt(encoded)`, then `decode_step(encoded, prefix)` once per character | `docs/models.md`, "A transformer model" | logits of the next character `[lines, characters + 2]` |
+| CTC OCR | `model(x)`, or `model(x, embed_ids)` | `docs/custom-models.md`, "A CTC model" | logits `[lines, characters + 1, width / 4]`, the blank last |
+| transformer OCR (`exported: true`) | `encode(x)`, `adapt(encoded)`, then `decode_step(encoded, prefix)` once per character | `docs/custom-models.md`, "A transformer model" | logits of the next character `[lines, characters + 2]` |
 | ParseNet (`LAYOUT_CNN`) | `model(x)` | `x`: `[1, 3, height, width]`, the page scaled down, padded to multiples of 64 | a pair whose first item is the maps `[1, 5, height, width]`: text height above and below the baseline (in map pixels), baseline probability, baseline end points, region borders |
 | region sorter (`REGION_SORTER_TRANSFORMER`) | `model(boxes, query_types, image)` | `boxes`: `[1, MAX_BBOX_COUNT, 4]` float, each region's `left, top, right, bottom` relative to the page size (0 to 1), zero padded; `query_types`: `[1, MAX_BBOX_COUNT]` int64, region or padding; `image`: `[1, 3, h, w]` uint8, the page resized to the configured size | `[MAX_BBOX_COUNT, MAX_BBOX_COUNT]` scores of which region follows which; the order is the most likely path through them |
 | language model (`[DECODER] LM`) | a brnolm model exported to TorchScript (loaded with brnolm's `torchscript_import`): `model.init_hidden(batch)`, `model(x, h)`, `decoder(h)`, and its `vocab` | `x`: `[batch, 1]` int64, the next character as an index of `vocab` (characters, with `</s>` and the line start); `h`: the state | `model` returns the new state, `decoder` the log-probabilities of the next character over `vocab` |
 
 What an OCR model gets as input, how it must be trained, exported and described, and how to check it
-(`check-ocr-model`): `docs/models.md`. The tiny models of the tests (`test/tiny_models.py`) implement each of these
+(`check-ocr-model`): `docs/custom-models.md`. The tiny models of the tests (`test/tiny_models.py`) implement each of these
 interfaces in a few lines; they are the smallest working examples.
 
 ## Extending pero-ocr
@@ -245,7 +245,7 @@ it changes are updated with it: a new option in `pero_ocr/README.md`, a new engi
 ### A new model for an existing engine
 
 Needs no code. A new CTC or transformer network is trained on pero-ocr's line crops, exported to TorchScript with the
-interface the engine calls and described by its json: `docs/models.md`, which also says how to check it. A new
+interface the engine calls and described by its json: `docs/custom-models.md`, which also says how to check it. A new
 ParseNet or region sorter is exported with the interface in "The networks", above, and named by `MODEL_PATH`. The
 engine configuration then points to it.
 
