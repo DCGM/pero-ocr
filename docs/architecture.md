@@ -211,8 +211,9 @@ The package:
 | `pero_ocr/layout_engines/` | the layout engines and their helpers |
 | `pero_ocr/ocr_engine/` | the OCR engines |
 | `pero_ocr/decoding/` | the decoders and the language model wrapper |
-| `pero_ocr/device.py` | how the torch device is chosen: the official choices `DeviceChoice` (auto, cpu, cuda; `DeviceSpec` adds the GPU number), `PageParser`'s default, the scripts' `--device` and the benchmark's GPUs (`benchmark/infer/infer.py`); claiming a free GPU with safe-gpu (`--claim-gpu`) is an extra outside them |
-| `pero_ocr/model_files.py` | which file of a model is loaded on a device: the GPU version (the configured name) on a GPU, the CPU version (the name + `.cpu`) on the CPU, never the other; every loader but YOLO's uses it |
+| `pero_ocr/utils/device.py` | how the torch device is chosen: the official choices `DeviceChoice` (auto, cpu, cuda; `DeviceSpec` adds the GPU number), `PageParser`'s default, the scripts' `--device` and the benchmark's GPUs (`benchmark/infer/infer.py`); claiming a free GPU with safe-gpu (`--claim-gpu`) is an extra outside them |
+| `pero_ocr/utils/paths.py` | where pero-ocr finds the files its configs name: `compose_path` resolves a configured path against the config's folder (the OCR checkpoint against its json's), `model_path` then picks the version for the device: the GPU version (the configured name) on a GPU, the CPU version (the name + `.cpu`) on the CPU, never the other; every loader but YOLO's uses them |
+| `pero_ocr/utils/config.py`, `pero_ocr/utils/jit.py` | `config_get_list` (a JSON list option of a config section); numba's `jit`, or a stand-in when numba is missing |
 | `pero_ocr/music/` | the music export |
 | `user_scripts/` | the command line tools |
 
@@ -222,7 +223,7 @@ pero-ocr loads its networks as TorchScript modules (the YOLO detector aside, whi
 the methods below, so any model exported to TorchScript with them works without a change of code. Images reach the networks with the channels in the order OpenCV
 reads them (BGR) and, unless said otherwise, as float values from 0 to 1.
 
-Every model is loaded in the version for the device it runs on (`pero_ocr/model_files.py`, `model_path`): on a GPU the file
+Every model is loaded in the version for the device it runs on (`pero_ocr/utils/paths.py`, `model_path`): on a GPU the file
 the config or json names (its GPU version), on the CPU that name with `.cpu` appended (its CPU version). A model has
 the versions its author delivered; the other device's file is never tried, and a missing version fails with an error
 that says so. A name that itself ends with `.cpu` is refused. An export that runs on both devices is delivered under

@@ -19,11 +19,11 @@ import Levenshtein
 import numpy as np
 import torch
 
-from pero_ocr.device import claim_gpus, devices_option, parse_devices, resolve_device
-from pero_ocr.model_files import CPU_SUFFIX, cpu_model_path
+from pero_ocr.utils.device import claim_gpus, devices_option, parse_devices, resolve_device
+from pero_ocr.utils.paths import CPU_SUFFIX, cpu_model_path
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
 from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
-from pero_ocr.utils import compose_path
+from pero_ocr.utils.paths import compose_path
 
 REQUIRED_KEYS = ('checkpoint', 'characters', 'line_px_height', 'line_vertical_scale', 'net_name')
 OPTIONAL_KEYS = ('exported', 'embed_id', 'embed_num', 'max_line_width', 'output_substitution_table')
@@ -120,7 +120,7 @@ def check_json(json_path, method, report):
 
 
 def model_file(json_path, config, device):
-    """The file pero-ocr loads on ``device`` (pero_ocr.model_files.model_path): the checkpoint (the GPU version) on a GPU,
+    """The file pero-ocr loads on ``device`` (pero_ocr.utils.paths.model_path): the checkpoint (the GPU version) on a GPU,
     the checkpoint + '.cpu' (the CPU version) on the CPU."""
     checkpoint = compose_path(config['checkpoint'], os.path.dirname(json_path))  # relative to the json, as the engines
     return cpu_model_path(checkpoint) if device.type == 'cpu' else checkpoint
@@ -328,7 +328,7 @@ def check_lines(engine, images, truths, names, device, max_cer, report):
 
 
 def devices(specs, claim_gpu, report):
-    """The torch devices to check the model on: ``specs`` (DeviceSpecs, pero_ocr/device.py; a device that is not
+    """The torch devices to check the model on: ``specs`` (DeviceSpecs, pero_ocr/utils/device.py; a device that is not
     there fails the check), or by default the CPU and, when one is visible, the first GPU; with ``claim_gpu`` the CPU
     and a GPU that no process uses, claimed with safe-gpu (before anything starts CUDA)."""
     if claim_gpu:
@@ -430,7 +430,7 @@ def parse_arguments(argv=None):
                                               'parse-folder writes with --output-line-path')
     parser.add_argument('--device', type=devices_option, metavar='DEVICE[,DEVICE...]',
                         help='the devices to check the model on, e.g. cpu, cuda or cpu,cuda:1 (as --device of '
-                             'parse-folder: auto, cpu, cuda, cuda:N; pero_ocr/device.py). Default: the CPU, and the '
+                             'parse-folder: auto, cpu, cuda, cuda:N; pero_ocr/utils/device.py). Default: the CPU, and the '
                              'first GPU if one is visible')
     parser.add_argument('--claim-gpu', action='store_true',
                         help='check on the CPU and on a GPU that no process uses, claimed with safe-gpu (pip install '

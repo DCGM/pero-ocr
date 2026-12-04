@@ -35,7 +35,7 @@ Only on the command line:
 | `--skipp-missing-xml` | with `-x`, skip the images that have no PAGE XML |
 | `--output-transcriptions-file-path` | write the text of every line to one file: `<page>-<line id>.jpg <text>` per line |
 | `--word-splitters` | the characters that mark a word hyphenated at a line end, as one string (e.g. `-`); ALTO then gives both parts the whole word (`SUBS_CONTENT`). Not set: no word is joined (`PageLayout.to_altoxml` itself defaults to `-`) |
-| `--device` | `auto` (default: the first visible GPU, otherwise the CPU), `cpu`, `cuda` (the first visible GPU) or `cuda:N` (GPU N, numbered as `CUDA_VISIBLE_DEVICES` shows them); an explicit choice that cannot be met fails. With `auto` on the CPU, a model that has a GPU version is run on the CPU with a warning. **A service should run with `--device cuda`** (or `cuda:N`): if the machine loses its GPU, it then fails instead of going on, unnoticed, on the CPU. The same in `select_embed_id.py` (`pero_ocr/device.py`) |
+| `--device` | `auto` (default: the first visible GPU, otherwise the CPU), `cpu`, `cuda` (the first visible GPU) or `cuda:N` (GPU N, numbered as `CUDA_VISIBLE_DEVICES` shows them); an explicit choice that cannot be met fails. With `auto` on the CPU, a model that has a GPU version is run on the CPU with a warning. **A service should run with `--device cuda`** (or `cuda:N`): if the machine loses its GPU, it then fails instead of going on, unnoticed, on the CPU. The same in `select_embed_id.py` (`pero_ocr/utils/device.py`) |
 | `--claim-gpu` | claim a GPU that no process uses and run on it, for machines shared with other jobs: needs safe-gpu (`pip install "pero-ocr[safe-gpu]"`); not together with `--device`. The same in `select_embed_id.py` |
 | `--process-count` | pages processed in parallel processes; works mostly for line cropping only |
 
@@ -71,7 +71,7 @@ The configuration is read with Python's `configparser`:
   version), on the CPU from that name with `.cpu` appended (its CPU version), and from nothing else: a model without the
   version for its device fails with an error that says so, a name ending with `.cpu` is refused. An export that runs on
   both devices is delivered under both names (a copy or a hard link). `LAYOUT_YOLO` is the exception: one file for both
-  devices (`pero_ocr/model_files.py`).
+  devices (`pero_ocr/utils/paths.py`).
 - **`CATEGORIES`** limits a section to the lines (or regions) of those categories; not set, or empty, means all. A line
   without a category passes every filter (issue #96).
 

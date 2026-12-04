@@ -4,7 +4,7 @@ import logging
 import torch
 import numpy as np
 from .line_ocr_engine import BaseEngineLineOCR
-from pero_ocr.model_files import model_path
+from pero_ocr.utils.paths import model_path
 from pero_ocr.ocr_engine import transformer
 from pero_ocr.decoding.confusion_networks import add_hypothese, best_cn_path
 

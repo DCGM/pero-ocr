@@ -10,7 +10,7 @@ import torch
 from .softmax import softmax
 
 from pero_ocr.sequence_alignment import levenshtein_distance
-from pero_ocr.utils import compose_path
+from pero_ocr.utils.paths import compose_path
 from pero_ocr.music.output_translator import OutputTranslator
 
 

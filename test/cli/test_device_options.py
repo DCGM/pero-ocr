@@ -1,4 +1,4 @@
-"""The device options of the command-line scripts (pero_ocr/device.py, #98): parse_folder.py and select_embed_id.py
+"""The device options of the command-line scripts (pero_ocr/utils/device.py, #98): parse_folder.py and select_embed_id.py
 offer --device and --claim-gpu, reject the old --gpu-id and --set-gpu, and start without safe-gpu installed (it is
 the optional extra pero-ocr[safe-gpu])."""
 import os

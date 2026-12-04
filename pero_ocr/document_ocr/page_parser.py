@@ -9,8 +9,9 @@ from typing import Union, Tuple, List
 
 import torch.cuda
 
-from pero_ocr.device import DeviceChoice, resolve_device
-from pero_ocr.utils import compose_path, config_get_list
+from pero_ocr.utils.device import DeviceChoice, resolve_device
+from pero_ocr.utils.config import config_get_list
+from pero_ocr.utils.paths import compose_path
 from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
 import pero_ocr.core.crop_engine as cropper
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR

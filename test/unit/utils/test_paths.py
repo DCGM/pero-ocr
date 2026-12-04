@@ -1,10 +1,11 @@
-"""pero_ocr.model_files: which file of a model is loaded on a device (model_path): each device its own version, never
-the other's, a clear error for a missing one, the '.cpu' guard, and the warning when --device auto ends on the CPU."""
+"""pero_ocr.utils.paths: a configured path resolved against its config (compose_path), and which file of a model is
+loaded on a device (model_path): each device its own version, never the other's, a clear error for a missing one, the
+'.cpu' guard, and the warning when --device auto ends on the CPU."""
 import pytest
 import torch
 
-from pero_ocr import device as dev
-from pero_ocr.model_files import model_path
+from pero_ocr.utils import device as dev
+from pero_ocr.utils.paths import compose_path, model_path
 
 
 @pytest.fixture
@@ -55,7 +56,7 @@ def test_a_path_naming_the_cpu_version_is_refused(versions):
 def test_auto_on_the_cpu_warns_for_a_model_with_a_gpu_version(versions, gpus, caplog):
     path = versions('gpu', 'cpu')
     gpus(0)
-    with caplog.at_level('WARNING', logger='pero_ocr.model_files'):
+    with caplog.at_level('WARNING', logger='pero_ocr.utils.paths'):
         model_path(path, dev.resolve_device('auto'))
     assert 'runs on the CPU although it has a GPU version' in caplog.text and '--device cuda' in caplog.text
 
@@ -64,6 +65,25 @@ def test_auto_on_the_cpu_warns_for_a_model_with_a_gpu_version(versions, gpus, ca
 def test_no_warning_without_a_gpu_version_or_for_an_explicit_cpu(versions, gpus, caplog, which, device):
     path = versions(*which)
     gpus(0)
-    with caplog.at_level('WARNING', logger='pero_ocr.model_files'):
+    with caplog.at_level('WARNING', logger='pero_ocr.utils.paths'):
         model_path(path, dev.resolve_device(device))
     assert 'GPU version' not in caplog.text
+
+
+@pytest.mark.parametrize('path, reference, resolved', [
+    ('model.pt', '/engine', '/engine/model.pt'),
+    ('./layout/model.pt', '/engine', '/engine/layout/model.pt'),  # normalised
+    ('../shared/model.pt', '/engine/ocr', '/engine/shared/model.pt'),
+    ('/models/model.pt', '/engine', '/models/model.pt'),  # absolute: as it is
+    ('ocr/./model.pt', '', 'ocr/model.pt'),  # no reference: relative to the working directory
+])
+def test_compose_path(path, reference, resolved):
+    assert compose_path(path, reference) == resolved
+
+
+def test_compose_path_does_not_follow_symlinks(tmp_path):
+    (tmp_path / 'store').mkdir()
+    (tmp_path / 'store' / 'model.pt').write_bytes(b'x')
+    (tmp_path / 'engine').mkdir()
+    (tmp_path / 'engine' / 'model.pt').symlink_to(tmp_path / 'store' / 'model.pt')
+    assert compose_path('model.pt', str(tmp_path / 'engine')) == str(tmp_path / 'engine' / 'model.pt')

@@ -85,7 +85,7 @@ def resolve_device(device: Union[DeviceSpec, DeviceChoice, str, None] = None) ->
 
 
 def auto_fell_back_to_cpu() -> bool:
-    """Whether the last resolve_device() was auto and, finding no GPU, chose the CPU (pero_ocr.model_files warns then
+    """Whether the last resolve_device() was auto and, finding no GPU, chose the CPU (pero_ocr.utils.paths warns then
     for a model that has a GPU version)."""
     return _auto_on_cpu
 

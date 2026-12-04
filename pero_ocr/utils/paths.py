@@ -1,4 +1,5 @@
-"""Which file of a model pero-ocr loads on a device: one rule for every model.
+"""Where pero-ocr finds the files its configs name: a configured path resolved against the config (compose_path), then
+the version of a model for the device it runs on (model_path): one rule for every model.
 
 A model's GPU version is the file its config or json names (MODEL_PATH, LM, the OCR json's checkpoint), its CPU version
 that name with ``.cpu`` appended. A model has the versions its author delivered (GPU only, CPU only or both); pero-ocr
@@ -10,12 +11,23 @@ code and is always loaded on the CPU in float32 and then moved, so it runs on ei
 """
 import logging
 import os
+from os.path import isabs, join, normpath
 
-from pero_ocr.device import auto_fell_back_to_cpu
+from pero_ocr.utils.device import auto_fell_back_to_cpu
 
 logger = logging.getLogger(__name__)
 
 CPU_SUFFIX = '.cpu'  # the CPU version of a model: the name of its GPU version with this appended
+
+
+def compose_path(file_path, reference_path):
+    """``file_path`` resolved against ``reference_path`` (the folder of the config, or of the OCR json for its
+    checkpoint) unless it is absolute; normalised (``a/./b`` -> ``a/b``), without following symlinks, so a model's
+    CPU version (model_path) is looked for next to the name the config gives. The one place where pero-ocr
+    resolves the paths of its configs."""
+    if reference_path and not isabs(file_path):
+        file_path = join(reference_path, file_path)
+    return normpath(file_path)
 
 
 def cpu_model_path(path: str) -> str:

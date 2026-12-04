@@ -104,7 +104,7 @@ def test_model_path_relative_to_the_config_path(orientation_net_path, cpu):
 
 
 def test_on_cpu_it_loads_the_cpu_file(tmp_path, orientation_net_path, cpu):
-    """On CPU the engine loads MODEL_PATH + '.cpu' (pero_ocr.model_files.model_path), like LAYOUT_CNN: MODEL_PATH alone,
+    """On CPU the engine loads MODEL_PATH + '.cpu' (pero_ocr.utils.paths.model_path), like LAYOUT_CNN: MODEL_PATH alone,
     the GPU version, is never run on the CPU."""
     shutil.copyfile(orientation_net_path, tmp_path / 'model.pt')
     with pytest.raises(FileNotFoundError, match='has no CPU version'):

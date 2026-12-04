@@ -15,9 +15,9 @@ import sys
 from sklearn.cluster import KMeans
 
 from pero_ocr.core.layout import PageLayout
-from pero_ocr.device import DeviceChoice, claim_gpus, devices_option, resolve_device
+from pero_ocr.utils.device import DeviceChoice, claim_gpus, devices_option, resolve_device
 from pero_ocr.document_ocr.page_parser import PageParser
-from pero_ocr.utils import compose_path
+from pero_ocr.utils.paths import compose_path
 
 
 def parse_arguments():
@@ -36,7 +36,7 @@ def parse_arguments():
     parser.add_argument('--representative-embed-ids', type=str, help='Clustering is not performed.')
     parser.add_argument('--device', type=devices_option, default='auto', metavar='{auto,cpu,cuda,cuda:N}',
                         help='auto (default: the first visible GPU, otherwise the CPU), cpu, cuda (the first visible '
-                             'GPU) or cuda:N (GPU N); GPUs as CUDA_VISIBLE_DEVICES shows them (pero_ocr/device.py)')
+                             'GPU) or cuda:N (GPU N); GPUs as CUDA_VISIBLE_DEVICES shows them (pero_ocr/utils/device.py)')
     parser.add_argument('--claim-gpu', action='store_true',
                         help='claim a GPU that no process uses (safe-gpu: pip install "pero-ocr[safe-gpu]") and run '
                              'on it; not together with --device')

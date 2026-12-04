@@ -141,7 +141,7 @@ def test_checkpoint_path_relative_to_json(tmp_path, cpu, ctc_json):
 
 def test_the_cpu_version_is_next_to_the_name_the_json_gives_not_next_to_a_symlinks_target(tmp_path, cpu, ctc_json):
     """A checkpoint that is a symlink is not followed: its CPU version is the json's name + '.cpu' in the json's folder
-    (pero_ocr.utils.compose_path, pero_ocr.model_files.model_path), as for every other model."""
+    (pero_ocr.utils.paths.compose_path, pero_ocr.utils.paths.model_path), as for every other model."""
     store, engine_dir = tmp_path / 'store', tmp_path / 'engine'
     store.mkdir()
     shutil.copytree(os.path.dirname(ctc_json), engine_dir)

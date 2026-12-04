@@ -56,7 +56,7 @@ def test_file_that_is_not_an_lm_raises(tmp_path):
 
 
 def test_on_the_cpu_only_the_cpu_version_is_loaded(tmp_path, lm_path):
-    """pero_ocr.model_files.model_path: the GPU version alone does not run on the CPU, whatever it holds."""
+    """pero_ocr.utils.paths.model_path: the GPU version alone does not run on the CPU, whatever it holds."""
     import shutil
     shutil.copyfile(lm_path, tmp_path / 'lm.pt')
     with pytest.raises(FileNotFoundError, match='has no CPU version'):

@@ -2,7 +2,7 @@ import numpy as np
 import math
 import cv2
 from scipy import interpolate, ndimage
-from pero_ocr.utils import jit
+from pero_ocr.utils.jit import jit
 
 
 class EngineLineCropper(object):

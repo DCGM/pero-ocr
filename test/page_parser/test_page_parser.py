@@ -211,7 +211,7 @@ def test_relative_paths_resolve_against_config_path(tmp_path, cpu):
 
 
 def test_the_cpu_version_is_found_next_to_the_resolved_path(tmp_path, cpu, monkeypatch):
-    """pero_ocr.model_files.model_path appends '.cpu' to the path resolved against the config (or the OCR json), never
+    """pero_ocr.utils.paths.model_path appends '.cpu' to the path resolved against the config (or the OCR json), never
     to a path relative to the working directory: an engine folder with only CPU versions runs from another folder, whose
     decoy files of the same names are never read."""
     import os

@@ -136,7 +136,7 @@ def test_regions_beyond_max_bbox_count_keep_their_order(region_sorter_path):
 # --- model files --------------------------------------------------------------------------------------------------
 
 def test_on_cpu_the_cpu_version_is_loaded(region_sorter_path, tmp_path):
-    """On CPU the sorter loads MODEL_PATH + '.cpu' (pero_ocr.model_files.model_path), like every other model."""
+    """On CPU the sorter loads MODEL_PATH + '.cpu' (pero_ocr.utils.paths.model_path), like every other model."""
     shutil.copyfile(region_sorter_path + '.cpu', tmp_path / 'model.pt.cpu')
     sorter = make_sorter(str(tmp_path / 'model.pt'))
     assert sorter.model_path == str(tmp_path / 'model.pt.cpu')

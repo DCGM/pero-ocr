@@ -2,7 +2,7 @@ import numpy as np
 import cv2
 import torch
 
-from pero_ocr.model_files import model_path as device_model_path
+from pero_ocr.utils.paths import model_path as device_model_path
 
 class Net(object):
 

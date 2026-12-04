@@ -6,7 +6,7 @@ from torch import nn
 import numpy as np
 from functools import partial
 from .line_ocr_engine import BaseEngineLineOCR
-from pero_ocr.model_files import model_path
+from pero_ocr.utils.paths import model_path
 import sys
 
 

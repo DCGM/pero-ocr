@@ -141,7 +141,7 @@ import threading
 import time
 import zipfile
 
-from pero_ocr.device import DeviceChoice, DeviceSpec, claim_gpus, cuda_visible_value, devices_option
+from pero_ocr.utils.device import DeviceChoice, DeviceSpec, claim_gpus, cuda_visible_value, devices_option
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(1, os.path.dirname(HERE))  # benchmark/: records.py
@@ -301,7 +301,7 @@ def gpu_list(text):
 
 def unit_gpus(args):
     """The CUDA_VISIBLE_DEVICES values of the unit processes, of the layout and OCR units and of the decoder units:
-    the GPUs of --device (numbered among the GPUs this process sees, pero_ocr/device.py) or the N GPUs --claim-gpus N
+    the GPUs of --device (numbered among the GPUs this process sees, pero_ocr/utils/device.py) or the N GPUs --claim-gpus N
     claims with safe-gpu, held until the run ends."""
     try:
         devices = claim_gpus(args.claim_gpus) if args.claim_gpus else (args.device or [DEFAULT_DEVICE])

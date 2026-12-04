@@ -1,4 +1,4 @@
-"""pero_ocr.device: how the torch devices are chosen, for any number of them (parse_devices, claim_gpus,
+"""pero_ocr.utils.device: how the torch devices are chosen, for any number of them (parse_devices, claim_gpus,
 resolve_device, cuda_visible_value). The GPU cases run on any machine: torch's view of the GPUs is replaced. The
 scripts' options, which allow one device, are tested in test/cli/test_device_options.py."""
 import sys
@@ -7,7 +7,7 @@ import types
 import pytest
 import torch
 
-from pero_ocr import device as dev
+from pero_ocr.utils import device as dev
 
 
 @pytest.fixture

@@ -142,7 +142,7 @@ which is rarely needed.
 to its limit; the smaller transformers and the CTC models run next to them. `--decoder-jobs` (10) decoder units run at
 a time besides them, in all; each needs about one CPU core (the beam search) and keeps a GPU busy too: its LM runs a
 small batch at every beam step, so a GPU serves only a few decoders at full speed. The benchmark runs on GPUs only,
-chosen as in `parse_folder.py` (`pero_ocr/device.py`): by default (`--device cuda`) every unit runs on the first GPU
+chosen as in `parse_folder.py` (`pero_ocr/utils/device.py`): by default (`--device cuda`) every unit runs on the first GPU
 the run sees. On a machine with several GPUs, `--device cuda:0,cuda:1,cuda:2,cuda:3` spreads the units over them
 (`--jobs` layout and OCR units on each, the decoders on the least loaded); `--decoder-device` gives the decoders other
 GPUs. The numbers count among the GPUs the run sees, so `CUDA_VISIBLE_DEVICES` applies. A unit process sees only its

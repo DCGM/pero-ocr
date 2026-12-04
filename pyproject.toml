@@ -54,7 +54,7 @@ dependencies = [
 test = [
     "pytest>=7",
 ]
-safe-gpu = [  # --claim-gpu: claim a GPU no other process uses (pero_ocr/device.py)
+safe-gpu = [  # --claim-gpu: claim a GPU no other process uses (pero_ocr/utils/device.py)
     "safe-gpu>=2.0.0",
 ]
 
