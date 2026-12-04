@@ -229,9 +229,9 @@ Every model is loaded in the version for the device it runs on (`pero_ocr/utils/
 the config or json names (its GPU version), on the CPU that name with `.cpu` appended (its CPU version). A model has
 the versions its author delivered; the other device's file is never tried, and a missing version fails with an error
 that says so. A name that itself ends with `.cpu` is refused. An export that runs on both devices is delivered under
-both names (a copy or a hard link). The exception is the YOLO detector (`LAYOUT_YOLO`): an ultralytics `.pt`
-checkpoint holds no code and is always loaded on the CPU in float32 and then moved, so it is one file for both
-devices.
+both names (a copy or a hard link). The exception is the YOLO detector (`LAYOUT_YOLO`, `PIANOFORM_MERGER`): an
+ultralytics `.pt` checkpoint holds no code and is always loaded on the CPU in float32 and then moved, so it is one file
+for both devices.
 
 | engine | called as | input | output |
 |---|---|---|---|
