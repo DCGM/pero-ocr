@@ -63,6 +63,45 @@ def test_on_the_cpu_only_the_cpu_version_is_loaded(tmp_path, lm_path):
         construct_lm(str(tmp_path / 'lm.pt'), device=CPU)
 
 
+def saved_on_gpu(lm_path, target):
+    """A copy of the LM at ``lm_path`` whose weights are recorded as saved on ``cuda:0``, as by an export on a GPU:
+    the storage location in the pickles of its two TorchScript parts is rewritten, the weights stay the same."""
+    import io
+    import zipfile
+    cpu, gpu = b'X\x03\x00\x00\x00cpu', b'X\x06\x00\x00\x00cuda:0'  # the location string as pickled
+    with zipfile.ZipFile(lm_path) as outer, zipfile.ZipFile(target, 'w') as new_outer:
+        for name in outer.namelist():
+            data = outer.read(name)
+            if name in ('decoder.zip', 'model.zip'):
+                part = io.BytesIO()
+                with zipfile.ZipFile(io.BytesIO(data)) as inner, zipfile.ZipFile(part, 'w') as new_inner:
+                    for inner_name in inner.namelist():
+                        member = inner.read(inner_name)
+                        if inner_name.endswith('.pkl') and cpu in member:
+                            member = member.replace(cpu, gpu)
+                            assert cpu not in member
+                        new_inner.writestr(inner_name, member)
+                data = part.getvalue()
+                assert gpu in data
+            new_outer.writestr(name, data)
+    return str(target)
+
+
+def lm_tensors(lm):
+    return [*lm.model.parameters(), *lm.model.buffers(), *lm.decoder.parameters(), *lm.decoder.buffers()]
+
+
+def test_lm_saved_on_a_gpu_is_loaded_onto_the_device_asked_for(tmp_path, lm_path):
+    """Weights saved on a GPU are loaded straight onto the device asked for (map_location), here the CPU: without it
+    they landed on the GPU they were saved on, failed without CUDA, and were copied from GPU to GPU (#96)."""
+    saved_on_gpu(lm_path + '.cpu', tmp_path / 'lm.pt.cpu')
+    tensors = lm_tensors(construct_lm(str(tmp_path / 'lm.pt'), device=CPU))
+    reference = lm_tensors(construct_lm(lm_path, device=CPU))
+    assert tensors and len(tensors) == len(reference)
+    assert all(t.device == CPU for t in tensors)
+    assert all(torch.equal(a, b) for a, b in zip(tensors, reference))
+
+
 def test_ocr_characters_missing_from_lm_vocabulary_raise(lm):
     with pytest.raises(KeyError):
         LMWrapper(lm, CHARS + ['x'], CPU)

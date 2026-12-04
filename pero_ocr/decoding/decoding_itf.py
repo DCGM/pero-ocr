@@ -1,7 +1,9 @@
 import json
 import logging
+import pickle
 import sys
 import time
+import zipfile
 
 import torch
 from torch.nn import functional as F
@@ -25,17 +27,38 @@ def get_ocr_charset(fn):
     return chars
 
 
+def torchscript_import(path, device):
+    """A language model in brnolm's torchscript format (a zip of ``decoder.zip``, ``model.zip`` and
+    ``vocabulary.pickle``), loaded straight onto ``device``, whatever device its weights were saved on.
+
+    brnolm's own ``torchscript_import`` loads the parts without ``map_location``: a model saved on a GPU lands on that
+    GPU (taking memory there, failing without CUDA) and has to be copied from GPU to GPU afterwards, which gives
+    wrong weights without an error on a machine whose peer-to-peer copies are broken (#96)."""
+    try:
+        with zipfile.ZipFile(path) as zip_f:
+            with zip_f.open('decoder.zip') as decoder_f:
+                decoder = torch.jit.load(decoder_f, map_location=device)
+            with zip_f.open('model.zip') as model_f:
+                model = torch.jit.load(model_f, map_location=device)
+            with zip_f.open('vocabulary.pickle') as vocab_f:
+                vocab = pickle.load(vocab_f)
+    except zipfile.BadZipFile as e:
+        raise language_model.UnreadableModelError(e)
+
+    return language_model.LanguageModel(model, decoder, vocab)
+
+
 def construct_lm(path, config_path='', *, device):
     """The language model ``path`` in the version for ``device`` (pero_ocr.utils.paths.model_path: ``path`` on a GPU,
-    ``path.cpu`` on the CPU), loaded on the CPU; LMWrapper moves it to ``device``."""
+    ``path.cpu`` on the CPU), loaded onto ``device``, as every model is: never copied from one GPU to another."""
     path = model_path(compose_path(path, config_path), device, model=f'language model {path}')
     try:
-        lm = language_model.torchscript_import(path)
+        lm = torchscript_import(path, device)
     except Exception as e:
         logger.warning('WARNING: Failed to load model as TorchScript file, original error:\n')
         logger.warning(f'{e}\n')
         logger.warning('WARNING: Attempting to load as a plain torch-pickled model...\n')
-        lm = torch.load(path, map_location=torch.device('cpu'))
+        lm = torch.load(path, map_location=device)
 
     lm._unused_prefix_len = 2
 
