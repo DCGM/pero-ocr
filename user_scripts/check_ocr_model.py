@@ -16,6 +16,7 @@ import Levenshtein
 import numpy as np
 import torch
 
+from pero_ocr.device import devices_option, parse_devices, resolve_device
 from pero_ocr.ocr_engine.pytorch_ocr_engine import PytorchEngineLineOCR
 from pero_ocr.ocr_engine.transformer_ocr_engine import TransformerEngineLineOCR
 
@@ -260,22 +261,31 @@ def check_lines(engine, images, truths, names, device, max_cer, report):
     return texts
 
 
-def devices(choice, report):
-    chosen = []
-    if choice in ('all', 'cpu'):
-        chosen.append(torch.device('cpu'))
-    if choice in ('all', 'cuda'):
-        if torch.cuda.is_available():
-            chosen.append(torch.device('cuda'))
-        elif choice == 'cuda':
-            report.fail('cuda: no GPU is available')
-        else:
+def devices(specs, report):
+    """The torch devices to check the model on: ``specs`` (DeviceSpecs, pero_ocr/device.py; a device that is not
+    there fails the check), or by default the CPU and, when one is visible, the first GPU."""
+    if specs is None:
+        if not torch.cuda.is_available():
             report.warn('cuda: not checked, no GPU is available')
+            return [torch.device('cpu')]
+        specs = parse_devices('cpu,cuda')
+    chosen = []
+    for spec in specs:
+        try:
+            device = resolve_device(spec)
+        except RuntimeError as e:
+            report.fail(str(e))
+            continue
+        if device not in chosen:
+            chosen.append(device)
     return chosen
 
 
-def check(json_path, method='ctc', lines_path=None, images_dir=None, device='all', max_cer=None):
-    """Runs every check; returns True if none failed."""
+def check(json_path, method='ctc', lines_path=None, images_dir=None, device=None, max_cer=None):
+    """Runs every check; returns True if none failed. ``device``: the devices to check on, a list of DeviceSpecs or
+    their string (e.g. 'cpu,cuda:1'); None checks the CPU and, when one is visible, the first GPU."""
+    if isinstance(device, str):
+        device = parse_devices(device)
     report = Report()
     config = check_json(json_path, method, report)
     if config is None:
@@ -306,14 +316,16 @@ def check(json_path, method='ctc', lines_path=None, images_dir=None, device='all
         else:
             check_ctc_network(engine, config, dev, report)
         if check_engine(engine, crops, dev, report) and lines is not None:
-            results[dev.type] = check_lines(engine, *lines, dev, max_cer, report)
+            results[str(dev)] = check_lines(engine, *lines, dev, max_cer, report)
 
-    if results.get('cpu') is not None and results.get('cuda') is not None:
-        differ = sum(a != b for a, b in zip(results['cpu'], results['cuda']))
+    read = [(name, texts) for name, texts in results.items() if texts is not None]
+    for name, texts in read[1:]:  # every device against the first one that read the lines
+        first, first_texts = read[0]
+        differ = sum(a != b for a, b in zip(first_texts, texts))
         if differ:
-            report.warn(f'cpu and cuda read {differ} of {len(results["cpu"])} lines differently')
+            report.warn(f'{first} and {name} read {differ} of {len(texts)} lines differently')
         else:
-            report.ok('cpu and cuda read every line the same')
+            report.ok(f'{first} and {name} read every line the same')
 
     print('FAILED' if report.failed else 'OK: pero-ocr can run this model', flush=True)
     return not report.failed
@@ -330,9 +342,10 @@ def parse_arguments(argv=None):
                                         'writes with --output-transcriptions-file-path; reports the CER')
     parser.add_argument('--line-images', help='the folder of the line images (default: the folder of --lines), as '
                                               'parse-folder writes with --output-line-path')
-    parser.add_argument('--device', choices=('all', 'cpu', 'cuda'), default='all',
-                        help='where to check the model: all (default: the CPU, and the first GPU if there is one), '
-                             'cpu or cuda')
+    parser.add_argument('--device', type=devices_option, metavar='DEVICE[,DEVICE...]',
+                        help='the devices to check the model on, e.g. cpu, cuda or cpu,cuda:1 (as --device of '
+                             'parse-folder: auto, cpu, cuda, cuda:N; pero_ocr/device.py). Default: the CPU, and the '
+                             'first GPU if one is visible')
     parser.add_argument('--max-cer', type=float, help='fail if the CER on --lines is above this (in percent)')
     return parser.parse_args(argv)
 

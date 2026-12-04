@@ -150,6 +150,29 @@ def test_exported_as_a_string_warns(tmp_path, capsys):
     assert "WARN  json: exported is the string 'true'" in out
 
 
+def test_a_device_that_is_not_there_fails(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr('torch.cuda.is_available', lambda: False)
+    ok = check(tiny_models.write_ctc(str(tmp_path / 'ctc')), device='cpu,cuda')
+    out = capsys.readouterr().out
+    assert not ok
+    assert "FAIL  device 'cuda': no GPU is available" in out
+    assert 'cpu: loaded model.pt.cpu' in out  # the devices that are there are still checked
+
+
+def test_by_default_without_a_gpu_only_the_cpu_is_checked(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr('torch.cuda.is_available', lambda: False)
+    ok = check(tiny_models.write_ctc(str(tmp_path / 'ctc')))
+    out = capsys.readouterr().out
+    assert ok, out
+    assert 'WARN  cuda: not checked, no GPU is available' in out
+
+
+def test_an_unknown_device_is_refused_on_the_command_line(tmp_path):
+    result = subprocess.run([sys.executable, SCRIPT, tiny_models.write_ctc(str(tmp_path / 'ctc')), '--device', 'gpu'],
+                            capture_output=True, text=True, env=dict(os.environ, PYTHONPATH=REPO_DIR))
+    assert result.returncode == 2 and "unknown device 'gpu'" in result.stderr
+
+
 def test_command_line_exit_codes(tmp_path):
     good = tiny_models.write_ctc(str(tmp_path / 'good'))
     bad = tiny_models.write_ctc(str(tmp_path / 'bad'), subsampling=8)
