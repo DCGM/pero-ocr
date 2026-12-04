@@ -4,6 +4,7 @@ worker stores them for the LM stage; a unit holds lines/<page>.tsv of every page
 import logging
 import os
 
+import common
 import ocr
 import records
 import text_outputs
@@ -40,7 +41,7 @@ def run(unit, registry, dataset, out):
     if not run_config.has_section('OCR'):
         run_config.add_section('OCR')
     run_config['OCR']['OCR_JSON'] = charset
-    decoder = PageParser(run_config, config_path=engine.folder)
+    decoder = PageParser(run_config, device=common.device(), config_path=engine.folder)
     for chunk in chunks(pages):
         unit.start(chunk)
         make_output_folders(unit.partial, kinds)

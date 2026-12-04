@@ -141,14 +141,17 @@ which is rarely needed.
 `BIG_MODEL_PARAMETERS` parameters in `infer.py`, the large transformers): several big models at once can load the GPU
 to its limit; the smaller transformers and the CTC models run next to them. `--decoder-jobs` (10) decoder units run at
 a time besides them, in all; each needs about one CPU core (the beam search) and keeps a GPU busy too: its LM runs a
-small batch at every beam step, so a GPU serves only a few decoders at full speed. On a machine with several GPUs,
-`--gpus 0,1,2,3` spreads the units over them (`--jobs` layout and OCR units on each, the decoders on the least loaded);
-`--decoder-gpus` gives the decoders other GPUs. A unit process sees only its GPU: the values are `CUDA_VISIBLE_DEVICES`
-of the unit processes and replace the one the run is started with, not counted within it. The run's own process sees
-the first of them: its GPU is the one recorded in `environment.json`, and a run on one GPU with `--jobs 1` runs every
-unit in that process, on it. `--claim-gpus N` instead of `--gpus` takes N GPUs that nobody runs anything on, with
-safe-gpu (under its machine-wide lock, so other safe-gpu users see them taken until the run ends), and fails when
-fewer are free; `--gpus` runs on the GPUs given, whether others use them or not.
+small batch at every beam step, so a GPU serves only a few decoders at full speed. The benchmark runs on GPUs only,
+chosen as in `parse_folder.py` (`pero_ocr/device.py`): by default (`--device cuda`) every unit runs on the first GPU
+the run sees. On a machine with several GPUs, `--device cuda:0,cuda:1,cuda:2,cuda:3` spreads the units over them
+(`--jobs` layout and OCR units on each, the decoders on the least loaded); `--decoder-device` gives the decoders other
+GPUs. The numbers count among the GPUs the run sees, so `CUDA_VISIBLE_DEVICES` applies. A unit process sees only its
+GPU (its `CUDA_VISIBLE_DEVICES` is that GPU) and runs on it explicitly: without it, the unit fails instead of running
+on the CPU. The run's own process sees the first of them: its GPU is the one recorded in `environment.json`, and a run
+on one GPU with `--jobs 1` runs every unit in that process, on it. `--claim-gpus N` instead of `--device` takes N GPUs
+that nobody runs anything on, with safe-gpu (`pip install "pero-ocr[safe-gpu]"`; under its machine-wide lock, so
+other safe-gpu users see them taken until the run ends), and fails when fewer are free; `--device` runs on the GPUs
+given, whether others use them or not.
 
 Official and free runs:
 

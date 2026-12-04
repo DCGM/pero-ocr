@@ -80,7 +80,11 @@ def test_unknown_devices_fail(spec):
 def fake_safe_gpu(monkeypatch):
     claims = []
     module = types.ModuleType('safe_gpu.safe_gpu')
-    module.claim_gpus = lambda logger=None: claims.append(True)
+
+    def claim_gpus(nb_gpus=1, logger=None):
+        claims.append(True)
+        module.gpu_owner = types.SimpleNamespace(devices_taken=list(range(3, 3 + nb_gpus)))
+    module.claim_gpus = claim_gpus
     package = types.ModuleType('safe_gpu')
     package.safe_gpu = module
     monkeypatch.setitem(sys.modules, 'safe_gpu', package)
@@ -135,3 +139,29 @@ def test_an_unknown_device_option_fails_while_parsing(capsys):
 def test_the_old_options_are_gone(argv):
     with pytest.raises(SystemExit):
         parse(*argv)
+
+
+def test_claim_gpus_returns_the_claimed_gpus(fake_safe_gpu):
+    assert dev.claim_gpus(2) == ['3', '4'] and fake_safe_gpu == [True]
+
+
+def test_device_lists_parse():
+    assert dev.parse_devices('cuda:0, cuda:2') == [dev.DeviceSpec(dev.DeviceChoice.CUDA, 0),
+                                                   dev.DeviceSpec(dev.DeviceChoice.CUDA, 2)]
+    with pytest.raises(ValueError, match='twice'):
+        dev.parse_devices('cuda:1,cuda:1')
+    with pytest.raises(ValueError, match='unknown device'):
+        dev.parse_devices('cuda:0,gpu')
+
+
+def test_a_child_sees_the_gpu_counted_among_the_visible_ones(monkeypatch):
+    monkeypatch.setattr(torch.cuda, 'device_count', lambda: pytest.fail('CUDA started in the parent'))
+    monkeypatch.delenv('CUDA_VISIBLE_DEVICES', raising=False)
+    assert dev.cuda_visible_value(dev.DeviceSpec.parse('cuda:2')) == '2'
+    monkeypatch.setenv('CUDA_VISIBLE_DEVICES', '5,7')
+    assert dev.cuda_visible_value(dev.DeviceSpec.parse('cuda')) == '5'
+    assert dev.cuda_visible_value(dev.DeviceSpec.parse('cuda:1')) == '7'
+    with pytest.raises(RuntimeError, match='only 2 GPU'):
+        dev.cuda_visible_value(dev.DeviceSpec.parse('cuda:2'))
+    with pytest.raises(ValueError, match='not a GPU'):
+        dev.cuda_visible_value(dev.DeviceSpec.parse('cpu'))

@@ -11,12 +11,17 @@ Claiming a GPU (``claim_gpu``, ``--claim-gpu``) is an extra outside these choice
 (``pip install pero-ocr[safe-gpu]``) claims a GPU that no process uses, for machines shared with other jobs, and
 restricts CUDA_VISIBLE_DEVICES to it for the rest of the process; pero-ocr then runs on that GPU. It replaces the
 choice, so it goes only with ``auto``.
+
+The benchmark (benchmark/infer/infer.py) runs its units on several GPUs, each unit in a process that sees one GPU:
+parse_devices() reads its lists of devices, cuda_visible_value() gives the CUDA_VISIBLE_DEVICES of a unit process
+and claim_gpus() claims several GPUs at once.
 """
+import os
 import argparse
 import enum
 import logging
 from dataclasses import dataclass
-from typing import Optional, Union
+from typing import List, Optional, Union
 
 import torch
 
@@ -66,7 +71,7 @@ def resolve_device(device: Union[DeviceSpec, DeviceChoice, str, None] = None, cl
     if claim_gpu:
         if spec.choice is not DeviceChoice.AUTO:
             raise ValueError(f'claiming a free GPU chooses the GPU itself: not together with the device {str(spec)!r}')
-        _claim_gpu()
+        claim_gpus(1)
         spec = DeviceSpec(DeviceChoice.CUDA)
     if spec.choice is DeviceChoice.AUTO:
         chosen = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
@@ -93,12 +98,42 @@ def _spec(device) -> DeviceSpec:
     return DeviceSpec.parse(device)
 
 
-def _claim_gpu():
+def parse_devices(text: str) -> List[DeviceSpec]:
+    """A comma-separated list of devices, e.g. 'cuda:0,cuda:2'; each as DeviceSpec.parse, none twice."""
+    specs = [DeviceSpec.parse(part.strip()) for part in text.split(',')]
+    if len(set(specs)) != len(specs):
+        raise ValueError(f'a device given twice: {text!r}')
+    return specs
+
+
+def cuda_visible_value(spec: DeviceSpec) -> str:
+    """CUDA_VISIBLE_DEVICES for a child process that is to run on the GPU ``spec`` (cuda or cuda:N, numbered among
+    the GPUs this process sees), so that the child sees only that GPU, as its cuda. It does not ask torch: counting the
+    GPUs would start CUDA in this process with every GPU visible. Without CUDA_VISIBLE_DEVICES the number is taken as
+    it is, and a child given a GPU that does not exist fails on its own (no GPU is available)."""
+    if spec.choice is not DeviceChoice.CUDA:
+        raise ValueError(f'not a GPU: {str(spec)!r}')
+    index = spec.index or 0
+    visible = os.environ.get('CUDA_VISIBLE_DEVICES')
+    if visible is None:
+        return str(index)
+    visible = [g.strip() for g in visible.split(',') if g.strip()]
+    if index >= len(visible):
+        raise RuntimeError(f'device {str(spec)!r}: only {len(visible)} GPU(s) visible (CUDA_VISIBLE_DEVICES)')
+    return visible[index]
+
+
+def claim_gpus(n: int = 1) -> List[str]:
+    """Claim n GPUs that no process uses with safe-gpu, under its machine-wide lock; safe-gpu holds them while this
+    process lives and restricts CUDA_VISIBLE_DEVICES to them. Returns their CUDA_VISIBLE_DEVICES values."""
     try:
         from safe_gpu import safe_gpu
     except ImportError:
         raise RuntimeError('claiming a free GPU needs safe-gpu: pip install "pero-ocr[safe-gpu]"') from None
-    safe_gpu.claim_gpus(logger=logger)
+    safe_gpu.claim_gpus(nb_gpus=n, logger=logger)
+    gpus = [str(g) for g in safe_gpu.gpu_owner.devices_taken]
+    logger.info(f'claimed GPU(s) {",".join(gpus)} (safe-gpu)')
+    return gpus
 
 
 def _device_option(text: str) -> DeviceSpec:

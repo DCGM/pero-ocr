@@ -29,6 +29,20 @@ IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.tif', '.tiff', '.bmp', '.webp', '
 CHUNK_PAGES = 25
 KEEP_TORCHSCRIPT_FUSER = False  # --keep-torchscript-fuser
 FORCE_ENGINE = False  # --force-model
+DEVICE = 'cuda'  # --device of the process that runs the units: always a GPU, cuda (the GPU it sees) or cuda:N
+
+
+def device():
+    """The torch device the units of this process run on (DEVICE), resolved at the first unit: an explicit GPU, so a
+    unit fails without one instead of running on the CPU."""
+    global _device
+    if _device is None:
+        from pero_ocr.device import resolve_device
+        _device = resolve_device(DEVICE)
+    return _device
+
+
+_device = None
 
 
 def utc_now():

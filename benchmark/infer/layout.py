@@ -2,6 +2,7 @@
 import os
 import sys
 
+import common
 from common import _parser_objects, chunks, config_text, measured, read_pages, start_page
 
 STAGE = 'LAYOUT_PARSER'
@@ -50,7 +51,7 @@ def run(unit, registry, dataset, out):
     engine = registry.engines['LAYOUT_PARSER'][unit.name]
     config = engine.config()
     unit.check_engine(engine.files(), config_text(config))
-    parser = PageParser(config, config_path=engine.folder)
+    parser = PageParser(config, device=common.device(), config_path=engine.folder)
     passes = watch_parsenet_inputs(parser, config, unit.id)
     for pages in chunks(unit.missing_pages()):
         unit.start(pages)

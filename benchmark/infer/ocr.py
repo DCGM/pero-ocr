@@ -5,6 +5,7 @@ import logging
 import os
 import sys
 
+import common
 import cropper
 import records
 import text_outputs
@@ -28,7 +29,7 @@ def ocr_parser(registry, run):
     from pero_ocr.document_ocr.page_parser import PageParser
     engine = registry.ocr_engine(run)
     config = engine.config()
-    return PageParser(config, config_path=engine.folder), config
+    return PageParser(config, device=common.device(), config_path=engine.folder), config
 
 
 def run_ocr(unit, registry, dataset, out):
