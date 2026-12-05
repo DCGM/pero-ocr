@@ -409,9 +409,14 @@ def logits_compatibility(base_mods, new_mods, env_base, env_new):
     return out
 
 
+ENV_KEYS_ADDED_LATER = ('cpu',)  # recorded since a later commit (infer.py): compared only when both records have it
+
+
 def env_diff(a, b):
     out = []
     for k in sorted(set(a) | set(b)):
+        if k in ENV_KEYS_ADDED_LATER and (k not in a or k not in b):
+            continue
         if k == 'packages':
             pa, pb = a.get(k, {}), b.get(k, {})
             for p in sorted(set(pa) | set(pb)):
