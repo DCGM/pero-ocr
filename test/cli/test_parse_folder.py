@@ -210,12 +210,16 @@ def test_skip_processed(full_run, tmp_path):
     assert sorted(os.listdir(xml_dir)) == ['page_a.xml', 'page_b.xml']
 
 
-@pytest.mark.xfail(reason='parse_folder.py divides by len(ids_to_process) for the average time, which is 0 when '
-                          'every page was already processed', strict=True)
-def test_skip_processed_when_everything_is_done(full_run):
+def test_skip_processed_when_everything_is_done(full_run, tmp_path):
     _, config, images, out, _ = full_run
-    result = run('-c', config, '-i', images, '--output-xml-path', out['xml'], '-s')
+    transcriptions = tmp_path / 'transcriptions.txt'
+    original = b'page_a-r001-l001.jpg bad cab\n'
+    transcriptions.write_bytes(original)
+    result = run('-c', config, '-i', images, '--output-xml-path', out['xml'], '-s',
+                 '--output-transcriptions-file-path', str(transcriptions))
     assert result.returncode == 0, result.stderr
+    assert 'Processing page_' not in result.stdout
+    assert transcriptions.read_bytes() == original
 
 
 def test_ocr_on_input_page_xml(full_run, tmp_path):
@@ -316,21 +320,30 @@ def test_line_export_to_lmdb(full_run, tmp_path):
     assert all(key.startswith(('page_a-', 'page_b-')) and img.shape[0] == 40 for key, img in records.items())
 
 
-@pytest.mark.xfail(reason='parse_folder.py copies the store_true flags --output-render-order and '
-                          '--output-render-category into the config even when they are not given (default False, '
-                          'checked with "is not None"), so OUTPUT_RENDER_ORDER = yes in the config never takes effect',
-                   strict=True)
 def test_render_options_from_the_config(full_run, tmp_path):
-    _, config, images, _, _ = full_run
-    assert run('-c', config, '-i', images, '--output-render-path', str(tmp_path / 'flag'),
-               '--output-render-order').returncode == 0
-    render_order = os.path.join(os.path.dirname(config), 'render_order.ini')  # next to the models it refers to
-    with open(config) as source, open(render_order, 'w') as f:
-        f.write(source.read().replace('LOGGING_LEVEL = WARNING', 'LOGGING_LEVEL = WARNING\nOUTPUT_RENDER_ORDER = yes'))
-    assert run('-c', render_order, '-i', images, '--output-render-path', str(tmp_path / 'config')).returncode == 0
-    flag = cv2.imread(str(tmp_path / 'flag' / 'page_a.jpg'))
-    configured = cv2.imread(str(tmp_path / 'config' / 'page_a.jpg'))
-    assert np.array_equal(flag, configured)
+    _, _, images, out, _ = full_run
+    xml_dir = tmp_path / 'xml'
+    xml_dir.mkdir()
+    layout = PageLayout(file=os.path.join(out['xml'], 'page_a.xml'))
+    layout.regions[0].category = 'title'
+    layout.to_pagexml(str(xml_dir / 'page_a.xml'))
+
+    def render(name, configured, *flags):
+        config = tmp_path / f'{name}.ini'
+        config.write_text('[PAGE_PARSER]\n[PARSE_FOLDER]\n'
+                          f'OUTPUT_RENDER_ORDER = {configured}\nOUTPUT_RENDER_CATEGORY = {configured}\n')
+        output = tmp_path / name
+        result = run('-c', str(config), '-i', images, '-x', str(xml_dir), '--skipp-missing-xml',
+                     '--output-render-path', str(output), *flags)
+        assert result.returncode == 0, result.stderr
+        assert 'ERROR: Failed to process file' not in result.stdout, result.stdout
+        return (output / 'page_a.jpg').read_bytes()
+
+    disabled = render('disabled', 'no')
+    flags = render('flags', 'no', '--output-render-order', '--output-render-category')
+    configured = render('configured', 'yes')
+    assert flags != disabled
+    assert configured == flags
 
 
 def cropper_only_config(directory, categories=None):
@@ -361,15 +374,35 @@ def test_process_count_refuses_pipelines_with_models(full_run, tmp_path):
     assert 'only' in result.stderr and 'line crop' in result.stderr.lower()
 
 
-@pytest.mark.xfail(reason='--output-line-path writes line.crop of every line, which is None for lines the cropper '
-                          'left out (its CATEGORIES), so the page fails after its PAGE XML was written', strict=True)
-def test_line_export_skips_lines_without_a_crop(full_run, tmp_path):
+@pytest.mark.parametrize('output_name', ['lines', 'lines.lmdb'], ids=['jpeg', 'database'])
+def test_line_export_skips_lines_without_a_crop(full_run, tmp_path, output_name):
     _, _, images, out, _ = full_run
-    result = run('-c', cropper_only_config(str(tmp_path), categories='title'), '-i', images, '-x', out['xml'],
-                 '--output-line-path', str(tmp_path / 'lines'))
+    xml_dir = tmp_path / 'xml'
+    xml_dir.mkdir()
+    expected = set()
+    for page in PAGES:
+        layout = PageLayout(file=os.path.join(out['xml'], f'{page}.xml'))
+        uncropped, *cropped = layout.lines_iterator()
+        uncropped.category = 'title'
+        if page == 'page_a':
+            cropped[0].transcription = None
+        for line in cropped:
+            line.category = 'text'
+            if output_name == 'lines' or line.transcription:
+                expected.add(f'{page}-{line.id}.jpg')
+        layout.to_pagexml(str(xml_dir / f'{page}.xml'))
+
+    output = tmp_path / output_name
+    result = run('-c', cropper_only_config(str(tmp_path), categories='text'), '-i', images, '-x', str(xml_dir),
+                 '--output-line-path', str(output))
     assert result.returncode == 0, result.stderr
     assert 'ERROR: Failed to process file' not in result.stdout, result.stdout
-    assert os.listdir(tmp_path / 'lines') == []
+    if output_name == 'lines.lmdb':
+        import lmdb
+        with lmdb.open(str(output), readonly=True, lock=False) as database, database.begin() as txn:
+            assert {key.decode() for key in txn.cursor().iternext(values=False)} == expected
+    else:
+        assert set(os.listdir(output)) == expected
 
 
 # --- inputs ---------------------------------------------------------------------------------------------------------

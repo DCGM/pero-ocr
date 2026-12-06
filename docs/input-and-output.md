@@ -144,8 +144,9 @@ A `.logits` file is a Python pickle of a dictionary:
   and baselines (red) drawn on it; optionally the region numbers in reading order (`--output-render-order`) and the
   categories of non-text regions (`--output-render-category`).
 - **Line images** (`--output-line-path`): every line crop, the straightened strip the OCR read, as
-  `<page>-<line id>.jpg`. If the path contains `lmdb`, they go into an LMDB database instead, under the same keys, and
-  only lines with text are written (for building training data).
+  `<page>-<line id>.jpg`. The export skips lines without a crop, for example when the cropper is limited to certain
+  categories. If the path contains `lmdb`, the crops go into an LMDB database under the same keys. In this case only
+  crops with text are written (for building training data).
 - **Text of all lines** (`--output-transcriptions-file-path`): one file for the whole run, a line `<page>-<line id>.jpg
   <text>` for every line with text, which pairs with the line images.
 - **Two-layer PDF** (`user_scripts/produce_2layer_pdf.py`): the page image with the recognized text as an invisible,

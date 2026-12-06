@@ -21,9 +21,9 @@ The paths are relative to the working directory.
 | `OUTPUT_ALTO_PATH` | `--output-alto-path` | write ALTO XML |
 | `OUTPUT_LOGIT_PATH` | `--output-logit-path` | write logits |
 | `OUTPUT_RENDER_PATH` | `--output-render-path` | write the page with its layout drawn on it |
-| `OUTPUT_RENDER_ORDER` | `--output-render-order` | number the regions and lines in the render; the command line always overrides the config (#96) |
-| `OUTPUT_RENDER_CATEGORY` | `--output-render-category` | write the category of every non-text region in the render; overridden as above |
-| `OUTPUT_LINE_PATH` | `--output-line-path` | write every line crop as a jpg, or into an LMDB if the path contains `lmdb` |
+| `OUTPUT_RENDER_ORDER` | `--output-render-order` | number the regions in reading order in the render; the flag enables this, and omitting it uses the config (default `no`) |
+| `OUTPUT_RENDER_CATEGORY` | `--output-render-category` | label non-text regions with their categories in the render; the flag enables this, and omitting it uses the config (default `no`) |
+| `OUTPUT_LINE_PATH` | `--output-line-path` | [export available line crops](../docs/input-and-output.md#other-outputs) as JPEGs, or into an LMDB if the path contains `lmdb` |
 | `LOGGING_LEVEL` | | `WARNING` by default |
 
 Only on the command line:
@@ -31,7 +31,7 @@ Only on the command line:
 | option | meaning |
 |---|---|
 | `-c`, `--config` | the engine's `config.ini` (required) |
-| `-s`, `--skip-processed` | skip the pages already written to every output folder asked for (PAGE XML, logits, render) |
+| `-s`, `--skip-processed` | skip the pages already written to every output folder asked for (PAGE XML, logits, render). If no pages remain, exit successfully and leave existing outputs in place |
 | `--skipp-missing-xml` | with `-x`, skip the images that have no PAGE XML |
 | `--output-transcriptions-file-path` | write the text of every line to one file: `<page>-<line id>.jpg <text>` per line |
 | `--word-splitters` | the characters that mark a word hyphenated at a line end, as one string (e.g. `-`); ALTO then gives both parts the whole word (`SUBS_CONTENT`). Not set: no word is joined (`PageLayout.to_altoxml` itself defaults to `-`) |
