@@ -37,7 +37,7 @@ def parse_arguments():
                         help='Render category tags for non-text regions. If omitted, use OUTPUT_RENDER_CATEGORY '
                              'from the config.')
     parser.add_argument('--output-line-path', help='Export available line crops as JPEGs, or to an LMDB if the path '
-                                                 'contains "lmdb". LMDB export also requires text.')
+                                                 'contains "lmdb".')
     parser.add_argument('--output-logit-path', help='')
     parser.add_argument('--output-alto-path', help='')
     parser.add_argument('--output-transcriptions-file-path', help='')
@@ -130,7 +130,7 @@ class LMDB_writer(object):
         all_lines = sorted(all_lines, key=lambda x: x.id)
         records_to_write = {}
         for line in all_lines:
-            if line.crop is not None and line.transcription:
+            if line.crop is not None:
                 key = f'{file_id}-{line.id}.jpg'
                 img = cv2.imencode('.jpg', line.crop.astype(np.uint8), [int(cv2.IMWRITE_JPEG_QUALITY), 95])[1].tobytes()
                 records_to_write[key] = img

@@ -388,8 +388,7 @@ def test_line_export_skips_lines_without_a_crop(full_run, tmp_path, output_name)
             cropped[0].transcription = None
         for line in cropped:
             line.category = 'text'
-            if output_name == 'lines' or line.transcription:
-                expected.add(f'{page}-{line.id}.jpg')
+            expected.add(f'{page}-{line.id}.jpg')
         layout.to_pagexml(str(xml_dir / f'{page}.xml'))
 
     output = tmp_path / output_name
