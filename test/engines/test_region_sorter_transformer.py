@@ -115,9 +115,6 @@ def test_model_inputs_are_trimmed_to_max_bbox_count():
     assert boxes.shape == (3, 4) and query_types.tolist() == [QueryType.BBOX.value] * 3
 
 
-@pytest.mark.xfail(reason='TransformerRegionSorter resizes the image with (IMAGE_HEIGHT, IMAGE_WIDTH), but cv2.resize '
-                          'takes (width, height); harmless for the square 1024 x 1024 production config',
-                   strict=True)
 def test_image_has_the_configured_size(region_sorter_path):
     sorter = make_sorter(region_sorter_path, width=96, height=48)
     sorter.model = RecordingModel(sorter.model)

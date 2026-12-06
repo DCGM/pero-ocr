@@ -144,9 +144,9 @@ Put the regions in reading order.
 | method | option | default | meaning |
 |---|---|---|---|
 | `REGION_SORTER_SMART` | `CATEGORIES` | all | the regions to order; the others are left as they are |
-| | `FakeIntersectionParameter` | `0.1` | read but not used (#96) |
+| | `FakeIntersectionParameter` | `0.1` | an overlap counts only when it exceeds this fraction of both regions' widths (for columns) or heights (for rows) |
 | `REGION_SORTER_NAIVE` | `CATEGORIES` | all | as above |
-| | `ImageWidthDenominator` | `10` | regions closer than page width / this value fall into one column |
+| | `ImageWidthDenominator` | `10` | cluster regions by their left edges with a distance threshold of page width / this value |
 | `REGION_SORTER_TRANSFORMER` | `MODEL_PATH` | required | the reading-order TorchScript model |
 | | `MAX_BBOX_COUNT` | required | how many regions the model sees; the others follow in their order |
 | | `IMAGE_WIDTH`, `IMAGE_HEIGHT` | required | the size of the page image given to the model |

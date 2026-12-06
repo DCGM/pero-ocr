@@ -1,0 +1,11 @@
+{
+ "config": {},
+ "page_size": [
+  1000,
+  800
+ ],
+ "pages": [
+  "two_columns",
+  "empty"
+ ]
+}

@@ -196,7 +196,7 @@ class CoupledRegions:
 
                 # add intersection regions to coupled
                 for idx, region in enumerate(non_aligned):
-                    if coupled.intersect(region, vertical):
+                    if coupled.intersect(region, vertical, intersect_param=self.intersect_param):
                         non_aligned.pop(idx)
                         coupled.add_regions(region)
 

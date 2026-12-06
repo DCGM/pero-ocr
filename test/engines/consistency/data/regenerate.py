@@ -5,7 +5,7 @@
     python test/engines/consistency/data/regenerate.py lm                   # only the named engines
     python test/engines/consistency/data/regenerate.py --outputs-only ctc   # keep model and input, recompute output
 
-Names: ctc, transformer, layout_cnn, lm, region_sorter_transformer, line_filter (tiny models); smart_sorter,
+Names: ctc, transformer, layout_cnn, lm, region_sorter_transformer, line_filter (tiny models); smart_sorter, naive_sorter,
 line_postprocessing, layout_postprocessing, cropper, region_simple_threshold and lines_simple_threshold (no model).
 
 For every name, data/<name>/ holds the frozen model, the frozen input (input.npz, input.json), the output the engine
@@ -276,6 +276,17 @@ def _region_inputs(pages):
     return inputs
 
 
+def naive_sorter_input():
+    """Two columns with staggered top edges and nearby left edges within each column, plus an empty page."""
+    pages = {
+        'two_columns': [smart_sorter_region(box) for box in [
+            (465, 80, 760, 420), (60, 540, 360, 940), (430, 460, 750, 940), (40, 100, 370, 500),
+        ]],
+        'empty': [],
+    }
+    return _region_inputs(pages), {'config': {}, 'page_size': [1000, 800], 'pages': list(pages)}
+
+
 def line_postprocessing_input():
     """Lines shorter than their regions, under the three things LINE_POSTPROCESSING does: stretching to the region
     border, stretching by pixels, resampling to ten points. Tilted regions only with a single line: with more,
@@ -471,6 +482,7 @@ def line_filter_input():
 
 INPUTS = {'ctc': ctc_input, 'transformer': transformer_input, 'layout_cnn': layout_cnn_input, 'lm': lm_input,
           'region_sorter_transformer': region_sorter_transformer_input, 'smart_sorter': smart_sorter_input,
+          'naive_sorter': naive_sorter_input,
           'line_postprocessing': line_postprocessing_input, 'layout_postprocessing': layout_postprocessing_input,
           'cropper': cropper_input, 'region_simple_threshold': region_simple_threshold_input,
           'lines_simple_threshold': lines_simple_threshold_input, 'line_filter': line_filter_input}

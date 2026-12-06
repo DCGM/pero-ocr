@@ -48,14 +48,11 @@ class NaiveRegionSorter:
 
     def process_page(self, image, page_layout: PageLayout):
         page_layout, page_layout_ignore = helpers.split_page_layout_by_categories(page_layout, self.categories)
-        regions = []
-        for region in page_layout.regions:
-            regions.append(Region(region))
-
-        eps = image.shape[1] // self.width_denom
-        order = NaiveRegionSorter.sort_regions(regions, eps)
-
-        page_layout.regions = [page_layout.regions[idx] for idx in order]
+        if len(page_layout.regions) > 1:
+            regions = [Region(region) for region in page_layout.regions]
+            eps = image.shape[1] // self.width_denom
+            order = NaiveRegionSorter.sort_regions(regions, eps)
+            page_layout.regions = [page_layout.regions[idx] for idx in order]
 
         page_layout = helpers.merge_page_layouts(page_layout_ignore, page_layout)
         return page_layout
@@ -68,7 +65,7 @@ class NaiveRegionSorter:
         :param eps: maximal distance between points in cluster
         :return: sorted indices to regions array
         """
-        x_points = np.array([region.y_min for region in regions])
+        x_points = np.array([region.x_min for region in regions])
         y_points = [region.y_min for region in regions]
 
         labels = DBSCAN(eps=eps, min_samples=1).fit_predict(x_points.reshape((-1, 1)))

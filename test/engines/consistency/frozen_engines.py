@@ -21,6 +21,7 @@ import configparser
 import json
 import os
 import random
+from functools import partial
 
 import numpy as np
 import torch
@@ -32,6 +33,7 @@ from pero_ocr.decoding.decoding_itf import construct_lm
 from pero_ocr.decoding.lm_wrapper import LMWrapper
 from pero_ocr.document_ocr.page_parser import (LayoutExtractor, LayoutPostprocessor, LineFilter, LinePostprocessor,
                                                TextlineExtractorSimple)
+from pero_ocr.layout_engines.naive_sorter import NaiveRegionSorter
 from pero_ocr.layout_engines.simple_region_engine import SimpleThresholdRegion
 from pero_ocr.layout_engines.smart_sorter import SmartRegionSorter
 from pero_ocr.layout_engines.transformer_sorter import TransformerRegionSorter
@@ -159,12 +161,11 @@ def _layout_from_arrays(inputs, name, page_size):
     return layout
 
 
-def run_smart_sorter(directory, inputs, params):
-    """Reading order of the frozen pages (order/<page>: the input regions in the sorted order), and the geometry of
-    the returned regions in that order: the sorter rotates a tilted page to sort it and rotates it back."""
+def run_geometric_sorter(directory, inputs, params, *, sorter_class):
+    """Reading order of the frozen pages and the geometry of the returned regions in that order."""
     config = configparser.ConfigParser()
     config.read_dict({'S': {key.upper(): str(value) for key, value in params['config'].items()}})
-    sorter = SmartRegionSorter(config['S'])
+    sorter = sorter_class(config['S'])
     out = {}
     for name in params['pages']:
         page_size = params['page_size']
@@ -284,7 +285,9 @@ def run_cropper(directory, inputs, params):
 
 
 RUNNERS = {'ctc': run_ctc, 'transformer': run_transformer, 'layout_cnn': run_layout_cnn, 'lm': run_lm,
-           'region_sorter_transformer': run_region_sorter_transformer, 'smart_sorter': run_smart_sorter,
+           'region_sorter_transformer': run_region_sorter_transformer,
+           'smart_sorter': partial(run_geometric_sorter, sorter_class=SmartRegionSorter),
+           'naive_sorter': partial(run_geometric_sorter, sorter_class=NaiveRegionSorter),
            'line_postprocessing': run_line_postprocessing, 'layout_postprocessing': run_layout_postprocessing,
            'cropper': run_cropper, 'region_simple_threshold': run_region_simple_threshold,
            'lines_simple_threshold': run_lines_simple_threshold, 'line_filter': run_line_filter}
