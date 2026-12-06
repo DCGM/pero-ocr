@@ -1,6 +1,6 @@
 {
- "git_commit": "9adeaeb",
- "pero_ocr_uncommitted_changes": false,
+ "git_commit": "4ec6988",
+ "pero_ocr_uncommitted_changes": true,
  "python": "3.12.16",
  "torch": "2.13.0+cu129",
  "numpy": "2.5.5",

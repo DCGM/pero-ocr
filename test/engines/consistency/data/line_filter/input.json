@@ -28,6 +28,7 @@
  "pages": [
   "directions",
   "incomplete_page",
+  "long_line_at_right_edge",
   "short_lines"
  ]
 }

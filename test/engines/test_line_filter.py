@@ -1,7 +1,6 @@
 """LINE_FILTER (LineFilter in pero_ocr.document_ocr.page_parser, with LineFilterEngine and TorchOrientationNet for the
 directions) as a black box: a cleanup step after line detection that removes lines which are probably wrong, by three
-independent filters, and then every region left without lines. Kept as it is (#102): these tests describe what it does,
-not what it should do.
+independent filters, and then every region left without lines.
 
 - FILTER_DIRECTIONS: an OrientationNet predicts the text direction at every pixel (on the page downscaled 4x); a line
   more than 45 degrees off horizontal is kept only if the median predicted direction inside its polygon is within 45
@@ -129,9 +128,6 @@ def test_lines_away_from_the_edges_or_reaching_into_the_page_are_kept():
                                                                                'short_near_the_left']
 
 
-@pytest.mark.xfail(strict=True, reason='#96: check_line_position tests the right edge against the left eighth of the '
-                                       'page ("no point in x < width / 8") instead of the right one, so every line '
-                                       'reaching within 20 px of the right edge is removed, however long')
 def test_a_long_line_reaching_the_right_edge_is_kept():
     assert incomplete(straight_line('to_the_right', 300, 990, 300)) == ['to_the_right']
 

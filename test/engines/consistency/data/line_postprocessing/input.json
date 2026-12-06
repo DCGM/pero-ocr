@@ -14,6 +14,11 @@
    "STRETCH_LINES": 0,
    "RESAMPLE_LINES": "yes",
    "HEIGHTS_FROM_REGIONS": "no"
+  },
+  "heights_from_regions": {
+   "STRETCH_LINES": 0,
+   "RESAMPLE_LINES": "no",
+   "HEIGHTS_FROM_REGIONS": "yes"
   }
  },
  "page_size": [

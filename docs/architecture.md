@@ -145,7 +145,7 @@ decoder works on the logits only: `process_page(page_layout)`).
 | `LAYOUT_POSTPROCESSING` | adjusts the regions: retraces them around their lines |
 | `REGION_WHOLE_PAGE` | one region covering the whole page |
 | `REGION_SIMPLE_THRESHOLD`, `LINES_SIMPLE_THRESHOLD` | model-free regions and lines from thresholding the page: one region around each blob of text, straight lines across a region at the bottom of each band of ink; older engines, kept as they are (#101) |
-| `LINE_FILTER` | removes probably wrong lines after line detection: against the text direction an OrientationNet predicts, slivers of the neighbouring page at the page edges, all lines of a page whose longest line is short; kept as it is (#102) |
+| `LINE_FILTER` | removes probably wrong lines after line detection: against the text direction an OrientationNet predicts, slivers of the neighbouring page at the page edges, all lines of a page whose longest line is short (#102) |
 
 ### Line cropper: `[LINE_CROPPER]`
 

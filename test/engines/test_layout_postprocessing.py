@@ -1,5 +1,5 @@
-"""LAYOUT_POSTPROCESSING (LayoutPostprocessor) as a black box: with RETRACE_REGIONS, every region polygon is
-replaced by an outline traced around the region's line polygons (layout_helpers.retrace_region: an alpha shape over
+"""LAYOUT_POSTPROCESSING (LayoutPostprocessor) as a black box: with RETRACE_REGIONS, each region with lines gets
+an outline traced around the region's line polygons (layout_helpers.retrace_region: an alpha shape over
 the line polygon points, via a Delaunay triangulation and shapely, simplified by 5 px; a convex hull when the
 outline falls apart)."""
 import numpy as np
@@ -57,14 +57,12 @@ def test_retrace_every_region():
     assert [round(outline(region).bounds[0]) for region in regions] == [100, 400]
 
 
-@pytest.mark.xfail(reason='retrace_region takes the maximum point spacing over the lines of a region, which fails '
-                          'with ValueError for a region without lines (e.g. a YOLO image region or a whole-page '
-                          'region), and stops the whole page', strict=True)
 def test_regions_without_lines_keep_their_polygon():
     image = box_region('image', 600, 400, 750, 550, category='image')
     text = box_region('r1', 0, 0, 800, 600, [straight_line('l1', 100, 300, 100)])
-    postprocess(page(text, image))
+    postprocess(page(image, text))
     np.testing.assert_array_equal(image.polygon, [[600, 400], [750, 400], [750, 550], [600, 550]])
+    assert outline(text).bounds == pytest.approx((100, 80, 300, 105), abs=6)
 
 
 def test_without_retrace_nothing_changes():

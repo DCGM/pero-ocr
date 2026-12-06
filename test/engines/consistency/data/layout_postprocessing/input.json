@@ -12,6 +12,7 @@
   "column",
   "tilted_column",
   "lines_far_apart",
-  "two_regions"
+  "two_regions",
+  "region_without_lines"
  ]
 }

@@ -158,13 +158,13 @@ Put the regions in reading order.
 |---|---|---|
 | `STRETCH_LINES` | required | extend each baseline at both ends by this many pixels (`0`: not at all), or `max`: to the region border |
 | `RESAMPLE_LINES` | `no` | resample the baselines to evenly spaced points |
-| `HEIGHTS_FROM_REGIONS` | `no` | take the line heights from the region |
+| `HEIGHTS_FROM_REGIONS` | `no` | keep one line per nonempty region and take its heights from the region |
 
 ### `METHOD = LAYOUT_POSTPROCESSING`
 
 | option | default | meaning |
 |---|---|---|
-| `RETRACE_REGIONS` | `no` | redraw each region's polygon around its lines |
+| `RETRACE_REGIONS` | `no` | redraw each region's polygon around its lines and keep the polygon of a region without lines |
 
 ### Other methods
 
@@ -175,7 +175,7 @@ Put the regions in reading order.
 | `LINES_SIMPLE_THRESHOLD` | `ADAPTIVE_THRESHOLD`, `BLOCK_SIZE`, `MINIMUM_LENGTH` (in effect a minimum region width: every line spans its region), `IGNORED_BORDER_PIXELS`, no defaults |
 | `LINE_FILTER` | `FILTER_DIRECTIONS` (with `MODEL_PATH`), `FILTER_INCOMPLETE_PAGES`, `FILTER_PAGES_WITH_SHORT_LINES` (with `LENGTH_THRESHOLD`), `CATEGORIES`, `USE_CPU`; a filter left out is off |
 
-The last three are older engines, kept as they are (#101, #102).
+The last three are older engines (#101, #102).
 
 ## `[LINE_CROPPER]`
 
