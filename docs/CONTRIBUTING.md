@@ -15,11 +15,13 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 
 - **No names** of production models, machines, services or deployments, **no concrete production results or
   measurements**, no internal paths, page lists, pages or other data. General statements are fine: "tested in
-  production", "known to change results in production", "a known problem in production". Anything concrete stays in
+  production", "known to change results in production", "a known problem in production". Keep production details in
   the maintainers' private notes (`pero-ocr-private`).
-- **Measurements on private data are production results**, including those of the GPU tier and the benchmark (its
-  records, consistency reports, comparisons of environments or models). A comment or message that explains a limit or
-  a constant (`TOLERANCES`, `HEAVY_PAGE_LIMITS`, `FRAME_CHANGE`, ...) says what was measured in general terms ("a
+- **The generated GPU-tier consistency `summary.md` is the public exception.** Include it verbatim in the pull
+  request as described in "The GPU tier" below. The full consistency report, benchmark performance measurements,
+  and underlying records stay private.
+- A comment or message that explains a limit or a constant (`TOLERANCES`, `HEAVY_PAGE_LIMITS`, `FRAME_CHANGE`, ...)
+  says what was measured in general terms ("a
   change of libraries changes the text by a fraction of the warn limit", "rare under a change of libraries, common
   between two networks"), never the measured values, their dates or the versions compared.
 - **Check before every commit, not before the push.** Published history cannot be cleaned without a force push, and
