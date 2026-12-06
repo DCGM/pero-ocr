@@ -178,7 +178,7 @@ logits (`pero_ocr/core/confidence_estimation.py`).
 
 - `TYPE = GREEDY`: the best character at every position (what the OCR already gives);
 - `TYPE = FAST-LOG-RAW`: a CTC prefix beam search (`BEAM_SIZE`), optionally with a character language model (`LM`,
-  a TorchScript brnolm model, weighted by `LM_SCALE`).
+  a TorchScript brnolm model). The beam search and final choice both weight the language model score by `LM_SCALE`.
 
 `CONFIDENCE_THRESHOLD` decodes only the lines the OCR was unsure about; `CARRY_H_OVER` starts each line's language
 model state from the line before. The decoder takes the characters from `[OCR] OCR_JSON`; it needs CTC logits, and since
