@@ -138,7 +138,6 @@ import shutil
 import subprocess
 import sys
 import threading
-import time
 import zipfile
 
 from pero_ocr.utils.device import DeviceChoice, DeviceSpec, claim_gpus, cuda_visible_value, devices_option
@@ -505,6 +504,8 @@ def write_report(out, commit):
         if not os.path.isdir(folder):
             continue
         for name in sorted(os.listdir(folder)):
+            if name.endswith('.partial'):
+                continue
             info = read_unit(os.path.join(folder, name))
             if info is not None:
                 pages = sorted(recorded_pages(os.path.join(folder, name), MODULES[stage].held))
@@ -639,7 +640,7 @@ def mem_available_gb():
 
 
 def run_unit(unit, registry, dataset, out):
-    """A unit of the GPU stages (layout, OCR, decoder) in this process; the croppers run together (cropper.run_crops)."""
+    """Run a layout, OCR or decoder unit in this process. The croppers run together (cropper.run_crops)."""
     unit.mod.run(unit, registry, dataset, out)
 
 
@@ -702,21 +703,23 @@ def run_inline(todo, registry, dataset, out, crop_workers):
 
 
 def run_parallel(todo, registry, dataset, out, args, folder_name, units):
-    """Crops in this process (a CPU pool), every other unit in a process of its own at low CPU priority: args.jobs
-    layout and OCR units on each of the GPUs, args.decoder_jobs decoder units on the decoder GPUs (unit_gpus); a unit
-    starts when the units it needs are done and enough memory is free, on the GPU of its kind running the fewest
-    units."""
+    """Run each layout, OCR and decoder unit in its own process once its dependencies are ready.
+
+    CPU workers share one job budget. GPU jobs are counted per device, with a separate decoder budget.
+    """
     crops = [u for u in todo if u.stage == 'LINE_CROPPER']
     lock, failed, finished = threading.Lock(), [], set()
-    gpus, decoder_gpus = args.unit_gpus
-    running = {g: 0 for g in gpus}  # layout and OCR units on each GPU
+    processes = set()
+    on_cpu = cpu_run(args)
+    gpus, decoder_gpus = ([''], ['']) if on_cpu else args.unit_gpus
+    running = {g: 0 for g in gpus}  # layout and OCR units on each device
     running_big = {g: 0 for g in gpus}
     running_decoders = {g: 0 for g in decoder_gpus}
 
     def big(unit):
         """An OCR unit whose model has more than BIG_MODEL_PARAMETERS parameters: the heaviest GPU load. A derived
         run computes nothing."""
-        if unit.stage != 'OCR' or registry.base(unit.name) != unit.name:
+        if on_cpu or unit.stage != 'OCR' or registry.base(unit.name) != unit.name:
             return False
         return model_parameters(registry.ocr_engine(unit.name).folder) > BIG_MODEL_PARAMETERS
 
@@ -734,13 +737,17 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
 
     crop_thread = None
     if crops:
-        crop_thread = threading.Thread(target=crop_job)
-        crop_thread.start()
+        if on_cpu:
+            crop_job()
+        else:
+            crop_thread = threading.Thread(target=crop_job)
+            crop_thread.start()
     pending = order(todo, registry)
     todo_ids = {u.id for u in todo}
     os.makedirs(os.path.join(out, 'logs'), exist_ok=True)
     base = [sys.executable, os.path.abspath(__file__), '--exact', '--benchmarks-dir', args.benchmarks_dir, '--models-dir', args.models_dir,
-            '--registry', registry.path, '--crop-workers', '0', '--decoder-jobs', '1', '--device', 'cuda'] + \
+            '--registry', registry.path, '--crop-workers', '0', '--decoder-jobs', '1',
+            '--device', 'cpu' if on_cpu else 'cuda'] + \
            (['--out', args.out] if args.out else ['--evaluation-dir', args.evaluation_dir]) + \
            (['--pages', str(args.pages)] if args.pages else []) + \
            (['--force-environment'] if args.force_environment else []) + \
@@ -751,13 +758,15 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
            ([f"--{k.replace('_', '-')}" for k in sorted(text_outputs.KINDS)] if text_outputs.KINDS != set(text_outputs.OUTPUT_KINDS)
             else []) + \
            (['--keep-torchscript-fuser'] if args.keep_torchscript_fuser else [])
+    if on_cpu and args.cpu_threads is not None:
+        base += ['--cpu-threads', str(args.cpu_threads)]
 
     def done(uid):
         """The unit holds the pages the registry gives it."""
         return units[uid].done()
 
-    def gpu_for(unit):
-        """The GPU the unit can start on now (its CUDA_VISIBLE_DEVICES value), or False when there is none."""
+    def device_for(unit):
+        """Return the worker's CUDA_VISIBLE_DEVICES value, or False when no slot is free."""
         if unit.stage == 'DECODER':
             if sum(running_decoders.values()) >= args.decoder_jobs:
                 return False
@@ -766,9 +775,9 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
         return min(free, key=lambda g: running[g]) if free else False
 
     def next_unit():
-        """The first pending unit that can start and its GPU, 'wait', or None when nothing is left."""
+        """The first pending unit that can start and its device, 'wait', or None when nothing is left."""
         for i, unit in enumerate(pending):
-            gpu = gpu_for(unit)
+            gpu = device_for(unit)
             if gpu is False:
                 continue
             deps = needs(unit, registry)
@@ -784,40 +793,54 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
         return 'wait' if pending else None
 
     def worker():
-        while True:
+        while not stop.is_set():
             with lock:
+                if stop.is_set():
+                    return
                 unit = next_unit()
                 if unit is None:
                     return
                 if unit != 'wait':
                     unit, gpu = unit
                     while mem_available_gb() < args.min_free_gb:
-                        time.sleep(30)
+                        if stop.wait(30):
+                            return
                     name = unit.id.replace('/', '__')
-                    logger.info(f'start {dataset.name}: {unit.id} on GPU {gpu}')
+                    device = 'CPU' if on_cpu else f'GPU {gpu}'
+                    logger.info(f'start {dataset.name}: {unit.id} on {device}')
                     # one log per unit, every attempt appended (a resumed unit keeps the log of the attempt that
                     # crashed or was stopped), each between a header and a footer line
                     cmd = base + ['--units', unit.id]
                     log = open(os.path.join(out, 'logs', name + '.log'), 'a')
                     log.write(f'===== {utc_now()} start: holds {len(unit.recorded() & unit.wanted)} of its '
-                              f'{len(unit.wanted)} pages; GPU {gpu}; {shlex.join(cmd)}\n')
+                              f'{len(unit.wanted)} pages; {device}; {shlex.join(cmd)}\n')
                     log.flush()
                     env = dict(os.environ, CUDA_VISIBLE_DEVICES=gpu)
-                    proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
-                                            env=env, preexec_fn=lambda: os.nice(10))
+                    try:
+                        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
+                                                env=env, preexec_fn=lambda: os.nice(10))
+                    except (OSError, subprocess.SubprocessError) as error:
+                        log.write(f'===== {utc_now()} could not start: {error}\n')
+                        log.close()
+                        failed.append(unit.id)
+                        finished.add(unit.id)
+                        logger.error(f'{dataset.name}: {unit.id} could not start: {error}')
+                        continue
+                    processes.add(proc)
                     if unit.stage == 'DECODER':
                         running_decoders[gpu] += 1
                     else:
                         running[gpu] += 1
                         running_big[gpu] += big(unit)
-                    time.sleep(args.stagger)  # let it load its models before the memory check of the next one
+                    stop.wait(args.stagger)  # let it load its models before the memory check of the next one
             if unit == 'wait':
-                time.sleep(10)
+                stop.wait(10)
                 continue
             code = proc.wait()
             log.write(f'===== {utc_now()} end: exit code {code}\n')
             log.close()
             with lock:
+                processes.remove(proc)
                 if unit.stage == 'DECODER':
                     running_decoders[gpu] -= 1
                 else:
@@ -827,16 +850,27 @@ def run_parallel(todo, registry, dataset, out, args, folder_name, units):
                 if code != 0:
                     failed.append(unit.id)
                     logger.error(f'{dataset.name}: {unit.id} failed, see {dataset.name}/logs/{name}.log')
-            write_report(out, folder_name)
+                write_report(out, folder_name)
 
-    threads = [threading.Thread(target=worker) for _ in range(args.jobs * len(gpus) + args.decoder_jobs)]
+    jobs = args.jobs if on_cpu else args.jobs * len(gpus) + args.decoder_jobs
+    threads = [threading.Thread(target=worker) for _ in range(jobs)]
     try:
         for t in threads:
             t.start()
         for t in threads:
             t.join()
     except BaseException:
+        stop.set()
+        with lock:
+            active = list(processes)
+        for proc in active:
+            proc.terminate()
         stop_crops(crop_thread, stop)
+        for proc in active:
+            proc.wait()
+        for t in threads:
+            if t.ident is not None:
+                t.join()
         raise
     if crop_thread:
         crop_thread.join()
@@ -855,20 +889,18 @@ def main():
     p.add_argument('--exact', action='store_true', help='--units are exact unit ids; run them in this process (how the unit processes are started)')
     p.add_argument('--pages', type=int, help='only the first N pages of each benchmark (a trial; only with --out)')
     p.add_argument('--jobs', type=int, default=1,
-                   help='layout and OCR units running at the same time on each GPU, each in its own process')
+                   help='parallel layout and OCR units per GPU, or total parallel units on the CPU, decoders included')
     p.add_argument('--decoder-jobs', type=int, default=10,
-                   help='decoder units running at the same time, in all (about one CPU core each, and their LM keeps '
-                        'a GPU busy: one GPU serves about two at full speed)')
+                   help='decoder units running at the same time across GPUs, or within --jobs on a parallel CPU run')
     p.add_argument('--device', type=device_list, metavar='cuda|cuda:N[,cuda:M...]|cpu',
                    help='the GPUs to spread the layout and OCR units over, e.g. cuda:0,cuda:2, numbered among the GPUs '
                         'this process sees (CUDA_VISIBLE_DEVICES), as in parse_folder.py; each unit process sees only '
                         'its GPU. Default cuda: every unit on the first GPU this process sees. cpu: a free run (--out) '
-                        'on the CPU, to compare models\' CPU versions with a GPU run: every unit, decoders included, '
-                        'one at a time in this process, with no GPU visible; official records are made on GPUs only')
+                        'on the CPU, with no GPU visible; --jobs 1 runs every unit in this process for isolated '
+                        'timings; official records are made on GPUs only')
     p.add_argument('--cpu-threads', type=int, metavar='N',
-                   help='with --device cpu: torch, numpy and opencv use N threads, to time the run as on a machine '
-                        'with N cores (default: torch\'s, one per physical core of this machine); recorded with the CPU '
-                        'in environment.json')
+                   help='with --device cpu: limit torch, numpy and opencv to N threads per job (default: library '
+                        'defaults); torch\'s thread count is recorded with the CPU in environment.json')
     p.add_argument('--claim-gpus', type=int, metavar='N',
                    help='instead of --device: claim N GPUs nobody runs anything on (safe-gpu: pip install '
                         '"pero-ocr[safe-gpu]") and run on them, held until the run ends; fails when fewer are free. '
@@ -951,9 +983,12 @@ def main():
     if cpu_run(args):
         if not args.out:
             sys.exit('--device cpu: only in a free run (--out); official records are made on GPUs')
-        if args.claim_gpus is not None or args.decoder_device or args.jobs != 1:
-            sys.exit('--device cpu runs every unit, decoders included, one at a time on the CPU: '
-                     'not with --claim-gpus, --decoder-device or --jobs other than 1')
+        if args.claim_gpus is not None or args.decoder_device:
+            sys.exit('--device cpu cannot use --claim-gpus or --decoder-device')
+        if args.jobs < 1:
+            sys.exit('--jobs must be at least 1 on the CPU')
+        if args.jobs > 1 and args.decoder_jobs < 1:
+            sys.exit('--decoder-jobs must be at least 1 in a parallel CPU run')
         os.environ['CUDA_VISIBLE_DEVICES'] = ''  # no GPU in this run: environment.json records none
         common.DEVICE = 'cpu'
         if args.cpu_threads is not None:
@@ -968,9 +1003,9 @@ def main():
         if args.device is not None:
             sys.exit('--claim-gpus or --device, not both')
     if args.exact:
-        # a unit process: it runs its units on its one GPU
+        # A unit process runs on a single device.
         if (args.device and len(args.device) > 1) or args.claim_gpus is not None or args.decoder_device:
-            sys.exit('--exact runs on one GPU: one --device, no --claim-gpus or --decoder-device')
+            sys.exit('--exact runs on one device: one --device, no --claim-gpus or --decoder-device')
         common.DEVICE = str((args.device or [DEFAULT_DEVICE])[0])
         gpus = []
     elif args.list or cpu_run(args):
@@ -1072,8 +1107,9 @@ def main():
         if not todo:
             continue
         os.makedirs(out, exist_ok=True)
-        check_record(os.path.join(out, 'environment.json'), environment(), ENV_KEYS,
-                     'on another machine or in another environment', '--force-environment', args.force_environment)
+        if not (args.exact and cpu_run(args)):  # CPU children inherit the environment checked by their parent.
+            check_record(os.path.join(out, 'environment.json'), environment(), ENV_KEYS,
+                         'on another machine or in another environment', '--force-environment', args.force_environment)
         if not args.exact:  # a unit process: the run that started it checked the benchmark and wrote run.json
             if args.out:
                 record_free_run(out, args.force_commit)
@@ -1085,7 +1121,8 @@ def main():
             run_inline(todo, registry, dataset, out, args.crop_workers)
         else:
             failed += run_parallel(todo, registry, dataset, out, args, folder_name, all_units)
-        write_report(out, folder_name)
+        if not args.exact:
+            write_report(out, folder_name)
     if failed:
         sys.exit(f'failed: {"; ".join(failed)}')
     logger.info('all units done')
