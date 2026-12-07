@@ -88,11 +88,9 @@ def test_ignored_border_pixels_hide_ink_near_the_left_and_right_region_edges():
     assert len(lines_of(img, box_region('a', 40, 80, 360, 260), IGNORED_BORDER_PIXELS=0)[0].lines) == 1
 
 
-@pytest.mark.xfail(strict=True, reason='#96: a band ending within 10 px of the region top is lost (or gets heights '
-                                       '[0, 0] when there is ink at the bottom of the region): the engine looks for '
-                                       'its ink 10 rows above the baseline, a negative index that wraps around to the '
-                                       'bottom of the region')
-def test_a_line_close_to_the_region_top_is_found():
-    region, = lines_of(BANDS, box_region('a', 40, 114, 360, 260))  # the top band ends 6 px below the region top
+@pytest.mark.parametrize('band_top', [100, 116])
+def test_a_line_close_to_the_region_top_is_found(band_top):
+    img = paper_page((300, 400), bands=[(80, band_top, 320, 120), (80, 150, 320, 170), (80, 200, 320, 220)])
+    region, = lines_of(img, box_region('a', 40, 114, 360, 260))  # the top band ends 6 px below the region top
     assert [line.baseline[0, 1] for line in region.lines] == [219, 169, 119]
 

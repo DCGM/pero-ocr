@@ -342,8 +342,11 @@ def mask_textline_by_region(baseline, textline, region):
         areas = np.array([poly.area for poly in textline_is.geoms])
         textline_is = textline_is.geoms[np.argmax(areas)]
     if isinstance(baseline_is, sg.MultiLineString):  # this can happen generally with some combinations of layout and line detection
-        lengths = np.array([line.length for line in baseline_is.geoms])
-        baseline_is = baseline_is.geoms[np.argmax(lengths)]
+        if region_shpl.covers(baseline_shpl):
+            # Nearly collinear vertices can split the intersection of a fully contained baseline.
+            baseline_is = baseline_shpl
+        else:
+            baseline_is = max(baseline_is.geoms, key=lambda line: line.length)
 
     if isinstance(baseline_is, sg.LineString) and isinstance(textline_is, sg.Polygon) and baseline_is.length > 2:
         return np.asarray(baseline_is.coords), np.asarray(textline_is.exterior.coords)

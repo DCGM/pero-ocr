@@ -163,7 +163,7 @@ Put the regions in reading order.
 
 | option | default | meaning |
 |---|---|---|
-| `STRETCH_LINES` | required | extend each baseline at both ends by this many pixels (`0`: not at all), or `max`: to the region border |
+| `STRETCH_LINES` | required | extend each baseline at both ends by this many pixels (`0`: not at all), or `max`: to the region border in the baseline's fitted direction |
 | `RESAMPLE_LINES` | `no` | resample the baselines to evenly spaced points |
 | `HEIGHTS_FROM_REGIONS` | `no` | keep one line per nonempty region and take its heights from the region |
 
