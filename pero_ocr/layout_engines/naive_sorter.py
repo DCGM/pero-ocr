@@ -55,6 +55,7 @@ class NaiveRegionSorter:
             page_layout.regions = [page_layout.regions[idx] for idx in order]
 
         page_layout = helpers.merge_page_layouts(page_layout_ignore, page_layout)
+        page_layout.update_reading_order_from_regions()
         return page_layout
 
     @staticmethod

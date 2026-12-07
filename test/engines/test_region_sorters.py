@@ -72,6 +72,21 @@ def test_side_by_side_columns(method):
     columns = page(region('right', 500, 50, 700, 400), region('left', 20, 50, 220, 400))
     layout = make(method).process_page(IMAGE, columns)
     assert ids(layout) == ['left', 'right']
+    assert layout.reading_order is None
+
+
+@pytest.mark.parametrize('method', SORTERS)
+def test_sorted_columns_override_imported_reading_order(method):
+    source = page(region('left', 20, 50, 220, 400), region('right', 500, 50, 700, 400))
+    source.reading_order = {'right': 0, 'left': 1}
+    layout = PageLayout()
+    layout.from_pagexml_string(source.to_pagexml_string())
+    assert ids(layout) == ['right', 'left']
+
+    layout = make(method).process_page(IMAGE, layout)
+    assert ids(layout) == ['left', 'right']
+    assert [region.get('id') for region in layout.to_pagexml_tree().iter('TextRegion')] == ['left', 'right']
+    assert layout.reading_order == {'left': 0, 'right': 1}
 
 
 @pytest.mark.parametrize('method', SORTERS)

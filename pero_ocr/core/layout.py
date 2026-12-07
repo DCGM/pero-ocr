@@ -956,6 +956,11 @@ class PageLayout(object):
     def sort_regions_by_reading_order(self):
         self.regions = sorted(self.regions, key=lambda region: self.reading_order.get(region.id, float('inf')))
 
+    def update_reading_order_from_regions(self):
+        """Refresh an existing reading order after a sorter has ordered the regions."""
+        if self.reading_order:
+            self.reading_order = {region.id: index for index, region in enumerate(self.regions)}
+
     def reading_order_to_pagexml(self, page_element: ET.SubElement, validate_id: bool = False):
         reading_order_element = ET.SubElement(page_element, "ReadingOrder")
         ordered_group_element = ET.SubElement(reading_order_element, "OrderedGroup")

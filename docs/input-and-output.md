@@ -66,6 +66,8 @@ for writing) and 2013-07-15. pero-ocr reads PAGE XML written by itself and by ot
 - The 2019 version has `Metadata` with the creator and the time of writing; the 2013 version none.
 - When a page has a `ReadingOrder`, the exported regions follow it. If IDs are prefixed with `validate_id=True`,
   the region references receive the same prefix.
+- A region sorter updates an existing `ReadingOrder` to match its result, so the region sequence and indexes agree
+  on export.
 
 ### What pero-ocr reads
 

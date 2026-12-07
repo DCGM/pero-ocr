@@ -54,6 +54,21 @@ class RecordingModel:
 def test_orders_regions_as_the_model_says(region_sorter_path):
     layout = make_sorter(region_sorter_path).process_page(IMAGE, page(TWO_COLUMNS))
     assert ids(layout) == ['r3', 'r1', 'r2', 'r0']  # left column top to bottom, then the right one
+    assert layout.reading_order is None
+
+
+def test_model_order_overrides_imported_reading_order(region_sorter_path):
+    source = page(TWO_COLUMNS)
+    source.reading_order = {'r0': 0, 'r2': 1, 'r1': 2, 'r3': 3}
+    layout = PageLayout()
+    layout.from_pagexml_string(source.to_pagexml_string())
+    assert ids(layout) == ['r0', 'r2', 'r1', 'r3']
+
+    layout = make_sorter(region_sorter_path).process_page(IMAGE, layout)
+    expected = ['r3', 'r1', 'r2', 'r0']
+    assert ids(layout) == expected
+    assert [region.get('id') for region in layout.to_pagexml_tree().iter('TextRegion')] == expected
+    assert layout.reading_order == {region_id: index for index, region_id in enumerate(expected)}
 
 
 def test_the_image_can_impose_an_order_against_the_geometry(region_sorter_path):
