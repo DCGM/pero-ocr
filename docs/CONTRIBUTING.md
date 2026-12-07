@@ -37,7 +37,7 @@ code, comments, docs, test data, commit messages, issues or pull requests.
   suite on the last commit ("Tests", below). GitHub fills in the template (`.github/pull_request_template.md`) when the
   pull request is opened.
 - **Before merging a change that can influence the benchmark's records, a maintainer runs the GPU tier** on its last
-  commit: the benchmark with real models on real pages, which are not public, compared with the records of `develop`
+  commit: the benchmark with real models on real pages, which are not public, compared with the latest release
   (`docs/testing.md`, "The GPU tier"). The maintainer adds its result to the `Tests` section; you need to do nothing
   for it, but a change pushed after the run that can influence the records needs a new run, so say when the pull
   request is ready.
@@ -159,16 +159,13 @@ in `pyproject.toml`, when another project depends on it (`docs/dependencies.md`)
 
 ## Comparing results
 
-Whenever you compare what pero-ocr produces (two commits, environments, devices, models or configs, a run before and
-after a change), by hand or with a script of your own, make the runs reproducible; otherwise a difference may come
-from the run, not from what you changed.
+When comparing pero-ocr output, keep the conditions of each run reproducible and vary the factor you are testing.
 
-- **TorchScript's fuser is always off** while developing and testing, and always when comparing results:
-  `[PAGE_PARSER] TORCHSCRIPT_FUSER = no` in every config you run. With it on (torch's default, and so pero-ocr's) a
-  model's output on the GPU depends on the inputs processed before it in the same process.
-- **The same environment**: the lock (`requirements/lock.txt`), the same GPU model and driver. Another torch, CUDA or
-  cuDNN release changes the outputs slightly (`docs/dependencies.md`), and so does the CPU against the GPU: compare
-  like with like.
+- **TorchScript's fuser.** Set `[PAGE_PARSER] TORCHSCRIPT_FUSER = no` unless the fuser is what you are testing.
+  With the fuser on, a model's GPU output can depend on the inputs it processed earlier in the same process.
+- **The environment.** Use the same lock (`requirements/lock.txt`), device and driver for each run. If the test
+  compares devices or environments, record what differs. Changes in torch, CUDA and cuDNN can affect the results
+  (`docs/dependencies.md`).
 - **The same pages, in the same order, in a new process**: pero-ocr keeps state from one page to the next (`LAYOUT_CNN`
   adapts its downsample, a decoder with `CARRY_H_OVER` primes a page with the page before; `docs/benchmark.md`, "Every
   page on its own"), so a page's result depends on the pages processed before it.
@@ -239,8 +236,8 @@ are and how a benchmark is run; this section says when.
 
       git push origin <commit>:develop
 
-  The tested commit is then `develop`'s tip. GitHub marks the pull request as merged by itself. A contributor's branch can be rebased by a maintainer when
-  the pull request allows edits from maintainers.
+  The tested commit is then `develop`'s tip. GitHub marks the pull request as merged by itself. A maintainer can
+  rebase a contributor's branch when the pull request allows maintainer edits.
 - **Otherwise a merge commit**, for a pull request that cannot be fast-forwarded: an old branch whose author cannot
   update it, a rebase that would rewrite work others build on. It is made locally and pushed (GitHub's merge button
   is blocked by the protection, below), and GitHub marks the pull request as merged by itself:
