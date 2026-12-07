@@ -391,24 +391,18 @@ class LayoutExtractorYolo(object):
 
     @staticmethod
     def get_start_id(used_ids: list) -> int:
-        """Get int from which to start id naming for new regions.
-
-        Expected region id is in format rXXX, where XXX is number.
-        """
-        used_region_ids = sorted(used_ids)
-        if not used_region_ids:
-            return 0
-
-        ids = []
-        for id in used_region_ids:
-            id = re.match(r'r(\d+)', id).group(1)
+        """Start after the highest existing r<number> prefix, or at zero."""
+        next_id = 0
+        for region_id in used_ids:
+            match = re.match(r'r(\d+)', region_id)
+            if match is None:
+                continue
             try:
-                ids.append(int(id))
+                region_number = int(match.group(1))
             except ValueError:
-                pass
-
-        last_used_id = sorted(ids)[-1]
-        return last_used_id + 1
+                continue
+            next_id = max(next_id, region_number + 1)
+        return next_id
 
 
 class LineFilter(object):

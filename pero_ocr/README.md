@@ -136,7 +136,9 @@ Regions as boxes from a YOLO detector (ultralytics, which has to be installed).
 | `LINE_CATEGORIES` | none | the classes whose box also becomes one line of its region |
 | `USE_CPU` | `no` | |
 
-The page's text regions stay; its other regions are replaced by the detected ones.
+The page's text regions keep their IDs, including IDs from imported PAGE XML. The detected regions replace the other
+regions and receive IDs starting after the largest `r<number>` prefix among the retained text regions, or at `r000` if
+none has that prefix.
 
 ### `METHOD = REGION_SORTER_SMART`, `REGION_SORTER_NAIVE`, `REGION_SORTER_TRANSFORMER`
 
