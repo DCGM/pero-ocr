@@ -1,8 +1,8 @@
-"""Layout helpers (pero_ocr.layout_engines.layout_helpers) used inside the layout engines: filtering lists by a mask,
-the line polygon from a baseline and its heights (baseline_to_textline)."""
+"""Layout helpers for filtering lists, building line polygons, and clipping baselines to regions."""
 import unittest
 
 import numpy as np
+import pytest
 
 from pero_ocr.layout_engines import layout_helpers
 
@@ -46,3 +46,18 @@ def test_textline_around_a_single_point_baseline():
     polygon = layout_helpers.baseline_to_textline(baseline, [5, 3])
     np.testing.assert_array_equal(polygon, [[9, 15], [11, 15], [11, 23], [9, 23]])
     np.testing.assert_array_equal(baseline, [[10, 20]])
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+def test_clip_keeps_the_longest_continuous_stretch(reverse):
+    # A notch cuts the baseline in two. The left stretch follows the boundary and
+    # is returned as several small pieces. Together they are longer than the right stretch.
+    region = np.array([[0, 0], [10, 0], [10, 5], [14, 5], [14, 0], [21, 0], [21, 10], [0, 10]])
+    baseline = np.array([[-2, 0], [2, 0], [5, 0], [8, 0], [10, 0], [14, 0], [23, 0]], dtype=float)
+    expected = [[0, 0], [2, 0], [5, 0], [8, 0], [10, 0]]
+    if reverse:
+        baseline = baseline[::-1]
+        expected = expected[::-1]
+    textline = layout_helpers.baseline_to_textline(baseline, [3, 3])
+    clipped, _ = layout_helpers.mask_textline_by_region(baseline, textline, region)
+    np.testing.assert_array_equal(clipped, expected)

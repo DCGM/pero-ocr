@@ -318,6 +318,39 @@ def filter_list(items_list, indices_to_remove):
     return [x for i, x in enumerate(items_list) if i not in normalized_to_remove]
 
 
+def _longest_baseline_stretch(baseline, region):
+    """Clip segment by segment so contiguous stretches follow the original baseline order."""
+    coords = list(baseline.coords)
+    stretches = []
+    current = None
+    for start, end in zip(coords, coords[1:]):
+        if start == end:
+            continue
+        clipped = region.intersection(sg.LineString((start, end)))
+        parts = clipped.geoms if hasattr(clipped, 'geoms') else (clipped,)
+        # Sort the clipped pieces along the coordinate with the largest change.
+        axis = int(abs(end[1] - start[1]) > abs(end[0] - start[0]))
+        reverse = end[axis] < start[axis]
+        pieces = [
+            sorted(part.coords, key=lambda point: point[axis], reverse=reverse)
+            for part in parts if isinstance(part, sg.LineString) and not part.is_empty
+        ]
+        pieces.sort(key=lambda points: points[0][axis], reverse=reverse)
+
+        cursor = start
+        for points in pieces:
+            if current is None or points[0] != cursor:
+                current = points
+                stretches.append(current)
+            else:
+                current.extend(points[1:])
+            cursor = points[-1]
+        if cursor != end:
+            current = None
+
+    return max(map(sg.LineString, stretches), key=lambda line: line.length, default=sg.LineString())
+
+
 def mask_textline_by_region(baseline, textline, region):
     region_shpl = sg.Polygon(region)
     baseline_shpl = sg.LineString(baseline)
@@ -341,12 +374,11 @@ def mask_textline_by_region(baseline, textline, region):
     if isinstance(textline_is, sg.MultiPolygon):  # this can happen generally with some combinations of layout and line detection
         areas = np.array([poly.area for poly in textline_is.geoms])
         textline_is = textline_is.geoms[np.argmax(areas)]
-    if isinstance(baseline_is, sg.MultiLineString):  # this can happen generally with some combinations of layout and line detection
+    if isinstance(baseline_is, (sg.MultiLineString, sg.GeometryCollection)):
         if region_shpl.covers(baseline_shpl):
-            # Nearly collinear vertices can split the intersection of a fully contained baseline.
             baseline_is = baseline_shpl
         else:
-            baseline_is = max(baseline_is.geoms, key=lambda line: line.length)
+            baseline_is = _longest_baseline_stretch(baseline_shpl, region_shpl)
 
     if isinstance(baseline_is, sg.LineString) and isinstance(textline_is, sg.Polygon) and baseline_is.length > 2:
         return np.asarray(baseline_is.coords), np.asarray(textline_is.exterior.coords)
