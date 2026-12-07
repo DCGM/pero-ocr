@@ -31,13 +31,17 @@ Only on the command line:
 | option | meaning |
 |---|---|
 | `-c`, `--config` | the engine's `config.ini` (required) |
-| `-s`, `--skip-processed` | skip the pages already written to every output folder asked for (PAGE XML, logits, render). If no pages remain, exit successfully and leave existing outputs in place |
+| `-s`, `--skip-processed` | skip pages whose requested PAGE XML, ALTO, logits, render, line crops and transcriptions are complete |
 | `--skipp-missing-xml` | with `-x`, skip the images that have no PAGE XML |
 | `--output-transcriptions-file-path` | write the text of every line to one file: `<page>-<line id>.jpg <text>` per line |
 | `--word-splitters` | the characters that mark a word hyphenated at a line end, as one string (e.g. `-`); ALTO then gives both parts the whole word (`SUBS_CONTENT`). Not set: no word is joined (`PageLayout.to_altoxml` itself defaults to `-`) |
 | `--device` | `auto` (default: the first visible GPU, otherwise the CPU), `cpu`, `cuda` (the first visible GPU) or `cuda:N` (GPU N, numbered as `CUDA_VISIBLE_DEVICES` shows them); an explicit choice that cannot be met fails. With `auto` on the CPU, a model that has a GPU version is run on the CPU with a warning. **A service should run with `--device cuda`** (or `cuda:N`): if the machine loses its GPU, it then fails instead of going on, unnoticed, on the CPU. The same in `select_embed_id.py` (`pero_ocr/utils/device.py`) |
 | `--claim-gpu` | claim a GPU that no process uses and run on it, for machines shared with other jobs: needs safe-gpu (`pip install "pero-ocr[safe-gpu]"`); not together with `--device`. The same in `select_embed_id.py` |
 | `--process-count` | pages processed in parallel processes; works mostly for line cropping only |
+
+A page failure is reported and the batch continues. The command exits with status 1 if any attempted page fails and
+with status 0 when all attempted pages succeed or no pages need processing.
+The [output documentation](../docs/input-and-output.md#resuming-parse-folder) explains how to resume partial batches.
 
 ## Checking an OCR model: `check-ocr-model`
 

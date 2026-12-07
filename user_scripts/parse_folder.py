@@ -8,12 +8,14 @@ import argparse
 import cv2
 import logging
 import logging.handlers
-import re
-from typing import Set, List, Optional
+import json
 import traceback
 import sys
 import time
+from contextlib import contextmanager, ExitStack
 from multiprocessing import Pool
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from pero_ocr.utils import jit  # noqa: F401 -- it checks for numba when imported
 from pero_ocr.core.layout import PageLayout
@@ -25,7 +27,7 @@ def parse_arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument('-c', '--config', required=True, help='Path to input config file.')
     parser.add_argument('-s', '--skip-processed', action='store_true', required=False,
-                        help='Skip already processed files and exit successfully if no pages are left.')
+                        help='Skip pages with all requested outputs complete. Retry pages with missing outputs.')
     parser.add_argument('-i', '--input-image-path', help='')
     parser.add_argument('-x', '--input-xml-path', help='')
     parser.add_argument('--input-logit-path', help='')
@@ -87,64 +89,95 @@ def create_dir_if_not_exists(path):
         os.makedirs(path)
 
 
-def load_already_processed_files_in_directory(directory: Optional[str]) -> Set[str]:
-    already_processed = set()
-
-    if directory is not None:
-        file_pattern = r"(.+?)(\.logits|\.xml|\.jpg)"
-        regex = re.compile(file_pattern)
-
-        for file in os.listdir(directory):
-            matched = regex.match(file)
-            if matched:
-                already_processed.add(matched.groups()[0])
-
-    return already_processed
+def page_state_dir(output):
+    path = Path(os.path.abspath(output))
+    return path.parent / f'.{path.name}.parse-folder'
 
 
-def load_already_processed_files(directories: List[Optional[str]]) -> Set[str]:
-    already_processed = set()
-    first = True
-
-    for directory in directories:
-        if directory is not None:
-            files = load_already_processed_files_in_directory(directory)
-
-            if first:
-                already_processed = files
-                first = False
-            else:
-                already_processed = already_processed.intersection(files)
-
-    return already_processed
+@contextmanager
+def atomic_output(path):
+    path = Path(path)
+    with TemporaryDirectory(dir=path.parent, prefix='.parse-folder-') as temporary:
+        temporary_path = Path(temporary) / path.name
+        yield str(temporary_path)
+        temporary_path.replace(path)
 
 
-class LMDB_writer(object):
-    def __init__(self, path):
+def write_page_state(path, contents):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_output(path) as filename:
+        Path(filename).write_text(contents, encoding='utf-8')
+
+
+def file_exists(path):
+    return path.is_file() and path.stat().st_size > 0
+
+
+def completed_pages(page_ids, page_outputs, line_output, transcription_output):
+    line_dir = Path(line_output) if line_output is not None else None
+    uses_lmdb = line_dir is not None and 'lmdb' in line_output
+    crop_state = page_state_dir(line_output) if line_dir is not None else None
+    text_state = page_state_dir(transcription_output) if transcription_output is not None else None
+    if not (page_outputs or crop_state or text_state):
+        return set()
+
+    with ExitStack() as stack:
+        if uses_lmdb and (line_dir / 'data.mdb').is_file():
+            import lmdb
+            database = stack.enter_context(lmdb.open(line_output, readonly=True))
+            transaction = stack.enter_context(database.begin())
+        else:
+            transaction = None
+
+        complete = set()
+        for page_id in page_ids:
+            if not all(file_exists(path / (page_id + suffix)) for path, suffix in page_outputs):
+                continue
+            if text_state is not None and not (text_state / f'{page_id}.txt').is_file():
+                continue
+            if crop_state is not None:
+                try:
+                    keys = json.loads((crop_state / f'{page_id}.json').read_text(encoding='utf-8'))
+                except (FileNotFoundError, ValueError):
+                    continue
+                if not isinstance(keys, list) or not all(isinstance(key, str) for key in keys):
+                    continue
+                if uses_lmdb:
+                    if transaction is None or any(transaction.get(key.encode()) is None for key in keys):
+                        continue
+                elif not all(file_exists(line_dir / key) for key in keys):
+                    continue
+            complete.add(page_id)
+        return complete
+
+
+def write_jpeg(filename, image, quality):
+    if not cv2.imwrite(filename, image, [int(cv2.IMWRITE_JPEG_QUALITY), quality]):
+        raise OSError(f'Unable to write JPEG "{filename}"')
+
+
+def write_line_crops(path, crops):
+    if 'lmdb' in path:
         import lmdb
-        gb100 = 100000000000
-        self.env_out = lmdb.open(path, map_size=gb100)
 
-    def __call__(self, page_layout: PageLayout, file_id):
-        all_lines = list(page_layout.lines_iterator())
-        all_lines = sorted(all_lines, key=lambda x: x.id)
-        records_to_write = {}
-        for line in all_lines:
-            if line.crop is not None:
-                key = f'{file_id}-{line.id}.jpg'
-                img = cv2.imencode('.jpg', line.crop.astype(np.uint8), [int(cv2.IMWRITE_JPEG_QUALITY), 95])[1].tobytes()
-                records_to_write[key] = img
-
-        with self.env_out.begin(write=True) as txn_out:
-            c_out = txn_out.cursor()
-            for key in records_to_write:
-                c_out.put(key.encode(), records_to_write[key])
+        records = {}
+        for key, crop in crops.items():
+            ok, image = cv2.imencode('.jpg', crop.astype(np.uint8), [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+            if not ok:
+                raise OSError(f'Unable to encode JPEG "{key}"')
+            records[key.encode()] = image.tobytes()
+        with lmdb.open(path, map_size=100000000000) as database, database.begin(write=True) as transaction:
+            for key, image in records.items():
+                transaction.put(key, image)
+    else:
+        for key, crop in crops.items():
+            write_jpeg(os.path.join(path, key), crop.astype(np.uint8), quality=98)
 
 
 class Computator:
     def __init__(self, page_parser, input_image_path, input_xml_path, input_logit_path, output_render_path,
                  output_render_category, output_logit_path, output_alto_path, output_xml_path, output_line_path, output_render_order,
-                 word_splitters=None):
+                 word_splitters=None, transcription_output=None):
         self.page_parser = page_parser
         self.input_image_path = input_image_path
         self.input_xml_path = input_xml_path
@@ -157,12 +190,18 @@ class Computator:
         self.output_line_path = output_line_path
         self.output_render_order = output_render_order
         self.word_splitters = word_splitters
+        self.crop_state = page_state_dir(output_line_path) if output_line_path is not None else None
+        self.text_state = page_state_dir(transcription_output) if transcription_output is not None else None
 
     def __call__(self, image_file_name, file_id, index, ids_count):
         print(f"Processing {file_id}")
         t1 = time.time()
-        annotations = []
+        crop_state = self.crop_state / f'{file_id}.json' if self.crop_state is not None else None
+        text_state = self.text_state / f'{file_id}.txt' if self.text_state is not None else None
         try:
+            for state in (crop_state, text_state):
+                if state is not None:
+                    state.unlink(missing_ok=True)
             if self.input_image_path is not None:
                 image = cv2.imread(os.path.join(self.input_image_path, image_file_name), 1)
                 if image is None:
@@ -181,8 +220,8 @@ class Computator:
             page_layout = self.page_parser.process_page(image, page_layout)
 
             if self.output_xml_path is not None:
-                page_layout.to_pagexml(
-                    os.path.join(self.output_xml_path, file_id + '.xml'))
+                with atomic_output(Path(self.output_xml_path) / f'{file_id}.xml') as filename:
+                    page_layout.to_pagexml(filename)
 
             if self.output_render_path is not None:
                 page_layout.render_to_image(
@@ -190,56 +229,43 @@ class Computator:
                     render_category=self.output_render_category,
                     render_order=self.output_render_order
                 )
-                render_file = str(os.path.join(self.output_render_path, file_id + '.jpg'))
-                cv2.imwrite(render_file, image, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+                with atomic_output(Path(self.output_render_path) / f'{file_id}.jpg') as filename:
+                    write_jpeg(filename, image, quality=70)
 
             if self.output_logit_path is not None:
-                page_layout.save_logits(os.path.join(self.output_logit_path, file_id + '.logits'))
+                with atomic_output(Path(self.output_logit_path) / f'{file_id}.logits') as filename:
+                    page_layout.save_logits(filename)
 
             if self.output_alto_path is not None:
-                page_layout.to_altoxml(os.path.join(self.output_alto_path, file_id + '.xml'),
-                                       word_splitters=self.word_splitters)
+                with atomic_output(Path(self.output_alto_path) / f'{file_id}.xml') as filename:
+                    page_layout.to_altoxml(filename, word_splitters=self.word_splitters)
 
-            if self.output_line_path is not None and page_layout is not None:
-                if 'lmdb' in self.output_line_path:
-                    lmdb_writer = LMDB_writer(self.output_line_path)
-                    lmdb_writer(page_layout, file_id)
-                else:
-                    for line in page_layout.lines_iterator():
-                        if line.crop is not None:
-                            cv2.imwrite(
-                                os.path.join(self.output_line_path, f'{file_id}-{line.id}.jpg'),
-                                line.crop.astype(np.uint8),
-                                [int(cv2.IMWRITE_JPEG_QUALITY), 98])
+            if crop_state is not None or text_state is not None:
+                lines = sorted(page_layout.lines_iterator(), key=lambda line: line.id)
+            if crop_state is not None:
+                crops = {f'{file_id}-{line.id}.jpg': line.crop for line in lines if line.crop is not None}
+                write_line_crops(self.output_line_path, crops)
+                write_page_state(crop_state, json.dumps(list(crops)))
+            if text_state is not None:
+                annotations = [f'{file_id}-{line.id}.jpg {line.transcription}' for line in lines if line.transcription]
+                write_page_state(text_state, '\n'.join(annotations) + '\n')
 
-            all_lines = list(page_layout.lines_iterator())
-            all_lines = sorted(all_lines, key=lambda x: x.id)
-            annotations = []
-            for line in all_lines:
-                if line.transcription:
-                    key = f'{file_id}-{line.id}.jpg'
-                    annotations.append(key + " " + line.transcription)
-
-        except KeyboardInterrupt:
-            traceback.print_exc()
-            print('Terminated by user.')
-            sys.exit()
         except Exception as e:
-            print(f'ERROR: Failed to process file {file_id}.')
+            print(f'ERROR: Failed to process file {file_id}.', flush=True)
             print(e)
             traceback.print_exc()
+            return False
         print("DONE {current}/{total} ({percentage:.2f} %) [id: {file_id}] Time:{time:.2f}".format(
             current=index + 1, total=ids_count, percentage=(index + 1) / ids_count * 100,
             file_id=file_id, time=time.time() - t1))
 
-        return annotations
+        return True
 
 
 def main():
     # initialize some parameters
     args = parse_arguments()
     config_path = args.config
-    skip_already_processed_files = args.skip_processed
 
     if not os.path.isfile(config_path):
         print(f'ERROR: Config file does not exist: "{config_path}".')
@@ -332,17 +358,6 @@ def main():
         raise Exception(
             f'Either INPUT_IMAGE_PATH or INPUT_XML_PATH has to be specified. Both are missing in {config_path}.')
 
-    if skip_already_processed_files:
-        # Files already processed are skipped. File is considered as already processed when file with appropriate
-        # extension is found in all required output directories. If any of the output paths is set to 'None'
-        # (i.e. the output is not required) than this directory is omitted.
-        already_processed_files = load_already_processed_files([output_xml_path, output_logit_path, output_render_path])
-        if len(already_processed_files) > 0:
-            logger.info(f"Already processed {len(already_processed_files)} file(s).")
-
-            images_to_process = [image for id, image in zip(ids_to_process, images_to_process) if id not in already_processed_files]
-            ids_to_process = [id for id in ids_to_process if id not in already_processed_files]
-
     if input_xml_path and args.skipp_missing_xml:
         filtered_ids_to_process = []
         filtered_images_to_process = []
@@ -356,35 +371,60 @@ def main():
 
     if not ids_to_process:
         logger.info('No pages to process.')
-        return
+        return 0
+
+    requested_ids = ids_to_process
+    skipped = set()
+    transcription_output = args.output_transcriptions_file_path
+    if args.skip_processed:
+        page_outputs = [(Path(path), suffix) for path, suffix in (
+            (output_xml_path, '.xml'), (output_alto_path, '.xml'),
+            (output_logit_path, '.logits'), (output_render_path, '.jpg'),
+        ) if path is not None]
+        skipped = completed_pages(requested_ids, page_outputs, output_line_path, transcription_output)
+        if skipped:
+            logger.info(f'Already processed {len(skipped)} file(s).')
+            images_to_process = [image for page_id, image in zip(requested_ids, images_to_process)
+                                 if page_id not in skipped]
+            ids_to_process = [page_id for page_id in requested_ids if page_id not in skipped]
 
     word_splitters = set(list(args.word_splitters)) if args.word_splitters else None
 
     computator = Computator(page_parser, input_image_path, input_xml_path, input_logit_path, output_render_path,
                             output_render_category, output_logit_path, output_alto_path, output_xml_path,
-                            output_line_path, output_render_order, word_splitters=word_splitters)
+                            output_line_path, output_render_order, word_splitters=word_splitters,
+                            transcription_output=transcription_output)
 
     t_start = time.time()
-    results = []
-    if args.process_count > 1:
+    tasks = [(image, page_id, index, len(ids_to_process))
+             for index, (page_id, image) in enumerate(zip(ids_to_process, images_to_process))]
+    if tasks and args.process_count > 1:
         with Pool(processes=args.process_count) as pool:
-            tasks = []
-            for index, (file_id, image_file_name) in enumerate(zip(ids_to_process, images_to_process)):
-                tasks.append((image_file_name, file_id, index, len(ids_to_process)))
             results = pool.starmap(computator, tasks)
     else:
-        for index, (file_id, image_file_name) in enumerate(zip(ids_to_process, images_to_process)):
-            results.append(computator(image_file_name, file_id, index, len(ids_to_process)))
+        results = [computator(*task) for task in tasks]
 
-    if args.output_transcriptions_file_path is not None:
-        with open(args.output_transcriptions_file_path, 'w') as f:
-            for page_lines in results:
-                print('\n'.join(page_lines), file=f)
+    if transcription_output is not None:
+        complete = skipped | {page_id for page_id, ok in zip(ids_to_process, results) if ok}
+        text_state = page_state_dir(transcription_output)
+        contents = ''.join((text_state / f'{page_id}.txt').read_text(encoding='utf-8')
+                           for page_id in requested_ids if page_id in complete)
+        path = Path(transcription_output)
+        if not path.is_file() or path.read_text(encoding='utf-8') != contents:
+            with atomic_output(path) as filename:
+                Path(filename).write_text(contents, encoding='utf-8')
 
-    if page_parser.decoder:
-        logger.info(page_parser.decoder.decoding_summary())
-    logger.info(f'AVERAGE PROCESSING TIME {(time.time() - t_start) / len(ids_to_process)}')
+    if not tasks:
+        logger.info('No pages to process.')
+    else:
+        if page_parser.decoder:
+            logger.info(page_parser.decoder.decoding_summary())
+        logger.info(f'AVERAGE PROCESSING TIME {(time.time() - t_start) / len(tasks)}')
+    failed = results.count(False)
+    if failed:
+        logger.error('%d of %d attempted page(s) failed.', failed, len(tasks))
+    return int(failed > 0)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

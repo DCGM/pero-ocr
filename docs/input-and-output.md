@@ -156,6 +156,15 @@ A `.logits` file is a Python pickle of a dictionary:
 - **Music** (`user_scripts/export_music.py`, `pero_ocr/music/`): pages recognized by a music model, exported to
   MusicXML and MIDI.
 
+### Resuming `parse-folder`
+
+Rerun the same command with `-s` to retry incomplete pages. PAGE XML, ALTO, logits and rendered pages are written
+individually and checked by their expected filenames. A page may have some outputs even if a later output failed.
+For line crops and transcription lists, `parse-folder` keeps per-page records in a hidden sibling directory named
+`.<output-name>.parse-folder`. These records let it check individual crop files or LMDB keys, remember pages with no
+crops, and keep successful pages' transcriptions when rebuilding the combined list. Keep the records with the
+outputs to resume. Older crop or transcription exports without these records are processed once to build them.
+
 ## Stability
 
 The output files are pero-ocr's interface: services, digitization systems and scripts parse them. Every exporter is
