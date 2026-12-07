@@ -31,7 +31,7 @@ Only on the command line:
 | option | meaning |
 |---|---|
 | `-c`, `--config` | the engine's `config.ini` (required) |
-| `-s`, `--skip-processed` | skip pages whose requested PAGE XML, ALTO, logits, render, line crops and transcriptions are complete |
+| `-s`, `--skip-processed` | skip pages with all requested PAGE XML, ALTO, logits and renders present. Runs exporting crops or a combined transcription list process every page |
 | `--skipp-missing-xml` | with `-x`, skip the images that have no PAGE XML |
 | `--output-transcriptions-file-path` | write the text of every line to one file: `<page>-<line id>.jpg <text>` per line |
 | `--word-splitters` | the characters that mark a word hyphenated at a line end, as one string (e.g. `-`); ALTO then gives both parts the whole word (`SUBS_CONTENT`). Not set: no word is joined (`PageLayout.to_altoxml` itself defaults to `-`) |

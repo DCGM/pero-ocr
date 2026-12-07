@@ -209,13 +209,11 @@ def test_skip_processed(full_run, tmp_path):
 
 def test_skip_processed_when_everything_is_done(full_run):
     _, config, images, out, _ = full_run
-    transcriptions = out['transcriptions']
-    original = os.stat(transcriptions).st_mtime_ns
-    result = run('-c', config, '-i', images, '--output-xml-path', out['xml'], '-s',
-                 '--output-transcriptions-file-path', transcriptions)
+    original = os.stat(os.path.join(out['xml'], 'page_a.xml')).st_mtime_ns
+    result = run('-c', config, '-i', images, '--output-xml-path', out['xml'], '-s')
     assert result.returncode == 0, result.stderr
     assert 'Processing page_' not in result.stdout
-    assert os.stat(transcriptions).st_mtime_ns == original
+    assert os.stat(os.path.join(out['xml'], 'page_a.xml')).st_mtime_ns == original
 
 
 def test_ocr_on_input_page_xml(full_run, tmp_path):
@@ -257,20 +255,17 @@ def test_unreadable_image_does_not_stop_the_run(tmp_path):
     assert sorted(os.listdir(tmp_path / 'xml')) == ['page_a.xml', 'page_b.xml']
 
 
-def test_resume_retries_partial_page_and_preserves_transcriptions(full_run, tmp_path):
+def test_resume_retries_page_with_missing_alto(full_run, tmp_path):
     _, config, images, _, _ = full_run
     xml, alto, transcripts = (tmp_path / name for name in ('xml', 'alto', 'lines.txt'))
     blocked = alto / 'page_a.xml'
     blocked.mkdir(parents=True)
     inputs = ('-c', config, '-i', images)
-    outputs = ('--output-xml-path', str(xml), '--output-alto-path', str(alto),
-               '--output-transcriptions-file-path', str(transcripts))
+    outputs = ('--output-xml-path', str(xml), '--output-alto-path', str(alto))
     partial = run(*inputs, *outputs)
     assert partial.returncode == 1, partial.stderr
     assert (xml / 'page_a.xml').is_file()
     assert (alto / 'page_b.xml').is_file()
-    saved = transcripts.read_text()
-    assert saved and all(row.startswith('page_b-') for row in saved.splitlines())
 
     blocked.rmdir()
     resumed = run(*inputs, *outputs, '-s')
@@ -278,19 +273,21 @@ def test_resume_retries_partial_page_and_preserves_transcriptions(full_run, tmp_
     assert 'Processing page_a' in resumed.stdout
     assert 'Processing page_b' not in resumed.stdout
     assert blocked.is_file()
-    recovered = transcripts.read_text()
-    assert recovered.endswith(saved)
-    page_a = PageLayout(file=xml / 'page_a.xml')
-    expected = [f'page_a-{line.id}.jpg {line.transcription}' for line in page_a.lines_iterator()]
-    assert sorted(recovered.removesuffix(saved).splitlines()) == sorted(expected)
 
     alto_only = run(*inputs, '--output-alto-path', str(alto), '-s')
     assert alto_only.returncode == 0, alto_only.stderr
     assert 'Processing page_' not in alto_only.stdout
 
+    rebuilt = run(*inputs, *outputs, '--output-transcriptions-file-path', str(transcripts), '-s')
+    assert rebuilt.returncode == 0, rebuilt.stderr
+    assert all(f'Processing {page}' in rebuilt.stdout for page in PAGES)
+    expected = [text for lines in PAGES.values() for text in lines]
+    assert sorted(row.split(' ', 1)[1] for row in transcripts.read_text().splitlines()) == sorted(expected)
+    assert set(os.listdir(tmp_path)) == {'xml', 'alto', 'lines.txt'}
+
 
 @pytest.mark.parametrize('lmdb_output', [False, True], ids=['jpeg', 'lmdb'])
-def test_resume_line_export_checks_each_crop_and_accepts_empty_pages(full_run, tmp_path, lmdb_output):
+def test_resume_line_export_reprocesses_pages_with_existing_xml(full_run, tmp_path, lmdb_output):
     _, _, images, out, _ = full_run
     xml_path = tmp_path / 'xml'
     xml_path.mkdir()
@@ -301,11 +298,10 @@ def test_resume_line_export_checks_each_crop_and_accepts_empty_pages(full_run, t
 
     output = tmp_path / ('lines.lmdb' if lmdb_output else 'lines')
     args = ('-c', cropper_only_config(str(tmp_path)), '-i', images, '-x', str(xml_path),
-            '--output-line-path', str(output), '--process-count', '2')
+            '--output-line-path', str(output), '--output-xml-path', str(tmp_path / 'pages'),
+            '--process-count', '2')
     first = run(*args)
     assert first.returncode == 0, first.stderr
-    empty_page_state = tmp_path / f'.{output.name}.parse-folder' / 'page_b.json'
-    before = empty_page_state.stat().st_mtime_ns
     if lmdb_output:
         import lmdb
         with lmdb.open(str(output)) as database, database.begin(write=True) as transaction:
@@ -315,7 +311,7 @@ def test_resume_line_export_checks_each_crop_and_accepts_empty_pages(full_run, t
 
     resumed = run(*args, '-s')
     assert resumed.returncode == 0, resumed.stderr
-    assert empty_page_state.stat().st_mtime_ns == before
+    assert set(os.listdir(tmp_path)) == {'xml', 'pages', 'crop.ini', output.name}
     if lmdb_output:
         with lmdb.open(str(output), readonly=True) as database, database.begin() as transaction:
             assert transaction.get(crop.encode()) is not None
