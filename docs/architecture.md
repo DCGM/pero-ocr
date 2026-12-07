@@ -69,8 +69,9 @@ processes one page at a time: `page_layout = page_parser.process_page(image, pag
 - **Numbered sections.** `[LAYOUT_PARSER_1]`, `[LAYOUT_PARSER_2]`, ... run in the order of their numbers (as strings, so
   `_10` runs before `_2`, issue #96). Numbered `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs, the cropper and then
   the OCR of each number, so that different line categories can be cropped and read by different engines.
-- **After the stages** `PageParser` recomputes every line's confidence from its logits, drops the lines below
-  `FILTER_CONFIDENT_LINES_THRESHOLD` if set, and computes the page confidence.
+- **After the stages** `PageParser` recomputes line confidences from available logits and clears both confidence fields
+  on lines without logits. It warns about missing logits when OCR or decoding is enabled. It then applies
+  `FILTER_CONFIDENT_LINES_THRESHOLD` if set and computes the page confidence.
 - **Paths** in the configuration (models, the OCR json, the language model) are relative to the folder of
   `config.ini`, given to `PageParser` as `config_path`.
 - **Every option** of every section, with its default, and the keys of the OCR model's json are listed in

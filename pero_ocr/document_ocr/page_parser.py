@@ -1,7 +1,6 @@
 import numpy as np
 
 import logging
-from multiprocessing import Pool
 import math
 import time
 import re
@@ -237,7 +236,6 @@ class LayoutExtractor(object):
             smooth_line_predictions=config.getboolean('SMOOTH_LINE_PREDICTIONS', fallback=True),
             paragraph_line_threshold=config.getfloat('PARAGRAPH_LINE_THRESHOLD', fallback=0.3),
         )
-        self.pool = Pool(1)
 
     def process_page(self, img, page_layout: PageLayout):
         page_layout, page_layout_no_text = helpers.split_page_layout(page_layout)
@@ -689,8 +687,9 @@ class PageParser(object):
         if self.run_decoder:
             page_layout = self.decoder.process_page(page_layout)
 
+        warn_missing_logits = self.run_ocr or self.run_decoder
         for line in page_layout.lines_iterator():
-            line.calculate_confidences()
+            line.calculate_confidences(warn_missing_logits=warn_missing_logits)
 
         if self.filter_confident_lines_threshold > 0:
             page_layout = self.filter_confident_lines(page_layout)
@@ -723,9 +722,9 @@ class PageParser(object):
                     f'Use only {section_name}_[0-9]+.')
             sections[section_id] = config_section
 
-        if 0 in sections.keys() and -1 in sections.keys():
-            logger.warning(f'Warning: sections {sections[0]} and {sections[-1]} are both present. '
-                           f'Use only names following {section_name}_[0-9]+ convention.')
+        if '-1' in sections and '0' in sections:
+            logger.warning('Both [%s] and [%s] are present. Use numbered section names for both.',
+                           sections['-1'], sections['0'])
 
         for section_id, section_full_name in sections.items():
             sections[section_id] = section_factory(config[section_full_name],

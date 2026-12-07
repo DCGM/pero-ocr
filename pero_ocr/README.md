@@ -90,8 +90,9 @@ Required: `PageParser` fails on a configuration without it.
 
 **Numbered sections.** `[LAYOUT_PARSER]`, `[LINE_CROPPER]` and `[OCR]` can also be given as `[LAYOUT_PARSER_1]`,
 `[LAYOUT_PARSER_2]`, ...; an unnumbered section runs first, then the numbered ones in the order of their numbers taken
-as strings (`_10` before `_2`, #96). `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs by number. `[DECODER]` is a
-single section.
+as strings (`_10` before `_2`, #96). If both the unnumbered section and its `_0` section are present, both run and
+the parser logs a warning. `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs by number. `[DECODER]` is a single
+section.
 
 ## `[LAYOUT_PARSER]`
 

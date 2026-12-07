@@ -82,9 +82,10 @@ class TextLine(object):
         dense_logits = self.get_dense_logits(zero_logit_value)
         return log_softmax(dense_logits)
 
-    def calculate_confidences(self, default_transcription_confidence=None):
+    def calculate_confidences(self, default_transcription_confidence=None, *, warn_missing_logits=True):
         if self.logits is None:
-            logger.warning(f'Error: Unable to calculate confidences for line {self.id} due to missing logits.')
+            if warn_missing_logits:
+                logger.warning(f'Error: Unable to calculate confidences for line {self.id} due to missing logits.')
             self.character_confidences = None
             self.transcription_confidence = None
             return
