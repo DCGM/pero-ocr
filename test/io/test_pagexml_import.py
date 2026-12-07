@@ -1,4 +1,5 @@
 """PAGE XML import of inputs that pero-ocr does not produce itself (other tools, older versions)."""
+from lxml import etree
 import numpy as np
 import pytest
 
@@ -61,14 +62,16 @@ def test_line_without_polygon_gets_one_from_baseline_and_heights():
     assert text_line.polygon[:, 1].max() == pytest.approx(29, abs=1)
 
 
-@pytest.mark.xfail(reason='#96: the polygon estimate (baseline_to_textline) crashes on a single-point baseline, so the '
-                          'whole page fails to load', strict=True)
-def test_line_without_polygon_and_with_a_single_point_baseline():
-    one_point = '<TextLine id="l2" custom="{&quot;heights&quot;: [12, 4]}"><Baseline points="10,25"/></TextLine>'
+@pytest.mark.parametrize('attrs, top, bottom', [
+    (' custom="{&quot;heights&quot;: [12, 4]}"', 28, 44),
+    ('', 10, 50),
+])
+def test_line_without_polygon_and_with_a_single_point_baseline(attrs, top, bottom):
+    one_point = f'<TextLine id="l2"{attrs}><Baseline points="10,40"/></TextLine>'
     lines = page(region(lines=line() + one_point)).regions[0].lines
     assert [text_line.id for text_line in lines] == ['l1', 'l2']
-    assert lines[1].polygon[:, 1].min() == pytest.approx(13, abs=1)
-    assert lines[1].polygon[:, 1].max() == pytest.approx(29, abs=1)
+    np.testing.assert_array_equal(lines[1].polygon, [[9, top], [11, top], [11, bottom], [9, bottom]])
+    np.testing.assert_array_equal(lines[1].baseline, [[10, 40]])
 
 
 def test_region_without_coords_is_estimated_from_lines():
@@ -121,17 +124,36 @@ def test_invalid_region_custom_is_ignored():
     assert layout.regions[0].category is None
 
 
-@pytest.mark.xfail(reason='sort_regions_by_reading_order looks up RegionLayout objects in a dict keyed by region id, '
-                          'so regions are never reordered', strict=True)
-def test_reading_order_sorts_regions():
-    order = ('<ReadingOrder><OrderedGroup id="ro"><RegionRefIndexed regionRef="r2" index="0"/>'
-             '<RegionRefIndexed regionRef="r1" index="1"/></OrderedGroup></ReadingOrder>')
-    layout = PageLayout()
-    layout.from_pagexml_string(f'{HEADER_2019}<Page imageFilename="img.jpg" imageWidth="500" imageHeight="400">'
-                               f'{order}{region("r1", line("a"))}{region("r2", line("b"))}</Page></PcGts>')
-    assert layout.reading_order == {'r2': 0, 'r1': 1}
-    layout.sort_regions_by_reading_order()
-    assert [r.id for r in layout.regions] == ['r2', 'r1']
+READING_ORDER = ('<ReadingOrder><OrderedGroup id="ro"><RegionRefIndexed regionRef="r1" index="10"/>'
+                 '<RegionRefIndexed regionRef="r2" index="2"/></OrderedGroup></ReadingOrder>')
+REGIONS_IN_FILE_ORDER = region('r1') + region('unlisted_b') + region('r2') + region('unlisted_a')
+REGIONS_IN_READING_ORDER = ['r2', 'r1', 'unlisted_b', 'unlisted_a']
+
+
+@pytest.mark.parametrize('source', ['string', 'file'])
+def test_reading_order_sorts_regions(source, tmp_path):
+    if source == 'string':
+        layout = page(READING_ORDER + REGIONS_IN_FILE_ORDER)
+    else:
+        path = tmp_path / 'page.xml'
+        path.write_text(f'{HEADER_2019}<Page imageFilename="img.jpg" imageWidth="500" imageHeight="400">'
+                        f'{READING_ORDER}{REGIONS_IN_FILE_ORDER}</Page></PcGts>', encoding='utf-8')
+        layout = PageLayout(file=path)
+    assert layout.reading_order == {'r1': 10, 'r2': 2}
+    assert [r.id for r in layout.regions] == REGIONS_IN_READING_ORDER
+
+
+@pytest.mark.parametrize('validate_id, prefix', [(False, ''), (True, 'id_')])
+def test_export_sorts_regions_and_keeps_references_valid(validate_id, prefix):
+    layout = page(REGIONS_IN_FILE_ORDER)
+    layout.reading_order = {'r1': 10, 'r2': 2}
+    root = etree.fromstring(layout.to_pagexml_string(validate_id=validate_id).encode('utf-8'))
+    assert [region.get('id') for region in root.iter('{*}TextRegion')] == [
+        prefix + region_id for region_id in REGIONS_IN_READING_ORDER
+    ]
+    assert {node.get('regionRef'): int(node.get('index')) for node in root.iter('{*}RegionRefIndexed')} == {
+        prefix + 'r1': 10, prefix + 'r2': 2
+    }
 
 
 def test_page_layout_from_file(tmp_path):

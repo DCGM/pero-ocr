@@ -106,6 +106,10 @@ def baseline_to_textline(baseline, heights):
     heights = np.array(
         [max(1, heights[0]), max(1, heights[1])]).astype(np.float32)
 
+    if len(baseline) == 1:
+        # Give the reconstructed polygon a width without changing the original baseline.
+        baseline = baseline[0] + np.array([[-1, 0], [1, 0]])
+
     x_diffs = np.diff(baseline[:, 0])
     x_diffs = np.concatenate((x_diffs, x_diffs[-1:]), axis=0)
     y_diffs = np.diff(baseline[:, 1])
