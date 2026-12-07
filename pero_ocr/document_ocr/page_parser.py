@@ -529,14 +529,18 @@ class PageOCR:
         self.beam_size = config.getint('BEAM_SIZE', fallback=1)
         self.beam_merging = config["BEAM_MERGING"] if 'BEAM_MERGING' in config else "best"
 
-        if 'METHOD' in config and config['METHOD'] == "pytorch_ocr-transformer":
+        method = config.get('METHOD', fallback='pytorch_ocr')
+        if method == 'pytorch_ocr-transformer':
             self.ocr_engine = TransformerEngineLineOCR(json_file, self.device,
                                                        substitute_output_atomic=self.substitute_output_atomic,
                                                        beam_size=self.beam_size,
                                                        beam_merging=self.beam_merging)
-        else:
+        elif method == 'pytorch_ocr':
             self.ocr_engine = PytorchEngineLineOCR(json_file, self.device,
                                                    substitute_output_atomic=self.substitute_output_atomic)
+        else:
+            raise ValueError(f"Unknown OCR method {method!r} in [{config.name}]. "
+                             "Use 'pytorch_ocr' or 'pytorch_ocr-transformer'.")
 
     def process_page(self, img, page_layout: PageLayout):
         lines_to_process = []

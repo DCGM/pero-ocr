@@ -196,7 +196,7 @@ A line that cannot be cropped gets a black crop and a warning.
 | option | default | meaning |
 |---|---|---|
 | `OCR_JSON` | required | the OCR model's json (below) |
-| `METHOD` | CTC | `pytorch_ocr-transformer` for a transformer model; any other value or none: a CTC model |
+| `METHOD` | `pytorch_ocr` | `pytorch_ocr` for a CTC model or `pytorch_ocr-transformer` for a transformer model. Other values raise a configuration error. |
 | `CATEGORIES` | all | the lines to read |
 | `SUBSTITUTE_OUTPUT` | `yes` | apply the model's `output_substitution_table` to the text |
 | `SUBSTITUTE_OUTPUT_ATOMIC` | `yes` | if a line cannot be substituted, keep the text of all lines unsubstituted (`no`: only that line's) |

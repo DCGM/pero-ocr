@@ -59,11 +59,10 @@ def test_factory_builds_a_page_ocr(ctc_json):
     assert isinstance(make(ctc_json), PageOCR)
 
 
-@pytest.mark.xfail(reason='PageOCR builds the CTC engine for any METHOD other than pytorch_ocr-transformer, so a typo '
-                          'silently gives the wrong engine', raises=pytest.fail.Exception, strict=True)
-def test_unknown_method(transformer_json):
-    with pytest.raises(ValueError):
-        make(transformer_json, METHOD='pytorch_ocr-transfromer')
+@pytest.mark.parametrize('method', ['pytorch_ocr-transfromer', ''])
+def test_unknown_method(ctc_json, method):
+    with pytest.raises(ValueError, match=f"Unknown OCR method {method!r}"):
+        make(ctc_json, METHOD=method)
 
 
 def test_lines_get_logits_characters_and_confidences(ctc_json):

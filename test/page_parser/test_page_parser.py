@@ -285,14 +285,10 @@ def test_page_of_written_text(cpu, ctc_json):
     assert texts(parser.process_page(image, layout)) == ['bad cab', 'dab']
 
 
-@pytest.mark.xfail(reason='BaseEngineLineOCR.process_lines means to reject crops of the wrong height, but the check is '
-                          'inverted and the ValueError is never raised, so a [LINE_CROPPER] LINE_HEIGHT that does not '
-                          "match the OCR model's line_px_height fails with a numpy broadcast error",
-                   raises=AssertionError, strict=True)
 def test_crop_height_that_does_not_match_the_ocr_model(cpu, ctc_json):
     image, layout = written_page(('bad', 'text'))
     parser = pp.PageParser(ocr_only_config(('', ctc_json, 'pytorch_ocr', None), cropper_height=32), device=cpu)
-    with pytest.raises(ValueError, match='Line height needs to be 40'):
+    with pytest.raises(ValueError, match='Line height needs to be 40.*Got 32'):
         parser.process_page(image, layout)
 
 
