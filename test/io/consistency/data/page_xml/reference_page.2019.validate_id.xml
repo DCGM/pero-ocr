@@ -8,9 +8,9 @@
   <Page imageFilename="reference_page.jpg" imageWidth="800" imageHeight="1000">
     <ReadingOrder>
       <OrderedGroup id="reading_order">
-        <RegionRefIndexed regionRef="r002" index="1"/>
-        <RegionRefIndexed regionRef="r001" index="0"/>
-        <RegionRefIndexed regionRef="r003" index="2"/>
+        <RegionRefIndexed regionRef="id_r002" index="1"/>
+        <RegionRefIndexed regionRef="id_r001" index="0"/>
+        <RegionRefIndexed regionRef="id_r003" index="2"/>
       </OrderedGroup>
     </ReadingOrder>
     <TextRegion id="id_r001">

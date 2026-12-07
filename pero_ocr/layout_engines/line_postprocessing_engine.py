@@ -92,10 +92,11 @@ class PostprocessingEngine(object):
         scores = []
         r_h_list = []
         for line in region.lines:
+            baseline = line.baseline
             height_asc = int(round(
-                np.amin(line.baseline[:, 1]) - np.amin(region.polygon[:, 1])))
+                np.amin(baseline[:, 1]) - np.amin(region.polygon[:, 1])))
             height_des = int(round(
-                np.amax(region.polygon[:, 1]) - np.amax(line.baseline[:, 1])))
+                np.amax(region.polygon[:, 1]) - np.amax(baseline[:, 1])))
             r_h_list.append((height_asc, height_des))
             # the final line in the bounding box should be the longest and in case of ambiguity, also have the biggest ascender height
             scores.append(

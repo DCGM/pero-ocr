@@ -21,9 +21,9 @@ The paths are relative to the working directory.
 | `OUTPUT_ALTO_PATH` | `--output-alto-path` | write ALTO XML |
 | `OUTPUT_LOGIT_PATH` | `--output-logit-path` | write logits |
 | `OUTPUT_RENDER_PATH` | `--output-render-path` | write the page with its layout drawn on it |
-| `OUTPUT_RENDER_ORDER` | `--output-render-order` | number the regions and lines in the render; the command line always overrides the config (#96) |
-| `OUTPUT_RENDER_CATEGORY` | `--output-render-category` | write the category of every non-text region in the render; overridden as above |
-| `OUTPUT_LINE_PATH` | `--output-line-path` | write every line crop as a jpg, or into an LMDB if the path contains `lmdb` |
+| `OUTPUT_RENDER_ORDER` | `--output-render-order` | number the regions in reading order in the render; the flag enables this, and omitting it uses the config (default `no`) |
+| `OUTPUT_RENDER_CATEGORY` | `--output-render-category` | label non-text regions with their categories in the render; the flag enables this, and omitting it uses the config (default `no`) |
+| `OUTPUT_LINE_PATH` | `--output-line-path` | [export available line crops](../docs/input-and-output.md#other-outputs) as JPEGs, or into an LMDB if the path contains `lmdb` |
 | `LOGGING_LEVEL` | | `WARNING` by default |
 
 Only on the command line:
@@ -31,7 +31,7 @@ Only on the command line:
 | option | meaning |
 |---|---|
 | `-c`, `--config` | the engine's `config.ini` (required) |
-| `-s`, `--skip-processed` | skip the pages already written to every output folder asked for (PAGE XML, logits, render) |
+| `-s`, `--skip-processed` | skip the pages already written to every output folder asked for (PAGE XML, logits, render). If no pages remain, exit successfully and leave existing outputs in place |
 | `--skipp-missing-xml` | with `-x`, skip the images that have no PAGE XML |
 | `--output-transcriptions-file-path` | write the text of every line to one file: `<page>-<line id>.jpg <text>` per line |
 | `--word-splitters` | the characters that mark a word hyphenated at a line end, as one string (e.g. `-`); ALTO then gives both parts the whole word (`SUBS_CONTENT`). Not set: no word is joined (`PageLayout.to_altoxml` itself defaults to `-`) |
@@ -90,8 +90,9 @@ Required: `PageParser` fails on a configuration without it.
 
 **Numbered sections.** `[LAYOUT_PARSER]`, `[LINE_CROPPER]` and `[OCR]` can also be given as `[LAYOUT_PARSER_1]`,
 `[LAYOUT_PARSER_2]`, ...; an unnumbered section runs first, then the numbered ones in the order of their numbers taken
-as strings (`_10` before `_2`, #96). `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs by number. `[DECODER]` is a
-single section.
+as strings (`_10` before `_2`, #96). If both the unnumbered section and its `_0` section are present, both run and
+the parser logs a warning. `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs by number. `[DECODER]` is a single
+section.
 
 ## `[LAYOUT_PARSER]`
 
@@ -135,7 +136,9 @@ Regions as boxes from a YOLO detector (ultralytics, which has to be installed).
 | `LINE_CATEGORIES` | none | the classes whose box also becomes one line of its region |
 | `USE_CPU` | `no` | |
 
-The page's text regions stay; its other regions are replaced by the detected ones.
+The page's text regions keep their IDs, including IDs from imported PAGE XML. The detected regions replace the other
+regions and receive IDs starting after the largest `r<number>` prefix among the retained text regions, or at `r000` if
+none has that prefix.
 
 ### `METHOD = PIANOFORM_MERGER`
 
@@ -165,9 +168,9 @@ Put the regions in reading order.
 | method | option | default | meaning |
 |---|---|---|---|
 | `REGION_SORTER_SMART` | `CATEGORIES` | all | the regions to order; the others are left as they are |
-| | `FakeIntersectionParameter` | `0.1` | read but not used (#96) |
+| | `FakeIntersectionParameter` | `0.1` | an overlap counts only when it exceeds this fraction of both regions' widths (for columns) or heights (for rows) |
 | `REGION_SORTER_NAIVE` | `CATEGORIES` | all | as above |
-| | `ImageWidthDenominator` | `10` | regions closer than page width / this value fall into one column |
+| | `ImageWidthDenominator` | `10` | cluster regions by their left edges with a distance threshold of page width / this value |
 | `REGION_SORTER_TRANSFORMER` | `MODEL_PATH` | required | the reading-order TorchScript model |
 | | `MAX_BBOX_COUNT` | required | how many regions the model sees; the others follow in their order |
 | | `IMAGE_WIDTH`, `IMAGE_HEIGHT` | required | the size of the page image given to the model |
@@ -179,13 +182,13 @@ Put the regions in reading order.
 |---|---|---|
 | `STRETCH_LINES` | required | extend each baseline at both ends by this many pixels (`0`: not at all), or `max`: to the region border |
 | `RESAMPLE_LINES` | `no` | resample the baselines to evenly spaced points |
-| `HEIGHTS_FROM_REGIONS` | `no` | take the line heights from the region |
+| `HEIGHTS_FROM_REGIONS` | `no` | keep one line per nonempty region and take its heights from the region |
 
 ### `METHOD = LAYOUT_POSTPROCESSING`
 
 | option | default | meaning |
 |---|---|---|
-| `RETRACE_REGIONS` | `no` | redraw each region's polygon around its lines |
+| `RETRACE_REGIONS` | `no` | redraw each region's polygon around its lines and keep the polygon of a region without lines |
 
 ### Other methods
 
@@ -196,7 +199,7 @@ Put the regions in reading order.
 | `LINES_SIMPLE_THRESHOLD` | `ADAPTIVE_THRESHOLD`, `BLOCK_SIZE`, `MINIMUM_LENGTH` (in effect a minimum region width: every line spans its region), `IGNORED_BORDER_PIXELS`, no defaults |
 | `LINE_FILTER` | `FILTER_DIRECTIONS` (with `MODEL_PATH`), `FILTER_INCOMPLETE_PAGES`, `FILTER_PAGES_WITH_SHORT_LINES` (with `LENGTH_THRESHOLD`), `CATEGORIES`, `USE_CPU`; a filter left out is off |
 
-The last three are older engines, kept as they are (#101, #102).
+The last three are older engines (#101, #102).
 
 ## `[LINE_CROPPER]`
 
@@ -214,7 +217,7 @@ A line that cannot be cropped gets a black crop and a warning.
 | option | default | meaning |
 |---|---|---|
 | `OCR_JSON` | required | the OCR model's json (below) |
-| `METHOD` | CTC | `pytorch_ocr-transformer` for a transformer model; any other value or none: a CTC model |
+| `METHOD` | `pytorch_ocr` | `pytorch_ocr` for a CTC model or `pytorch_ocr-transformer` for a transformer model. Other values raise a configuration error. |
 | `CATEGORIES` | all | the lines to read |
 | `SUBSTITUTE_OUTPUT` | `yes` | apply the model's `output_substitution_table` to the text |
 | `SUBSTITUTE_OUTPUT_ATOMIC` | `yes` | if a line cannot be substituted, keep the text of all lines unsubstituted (`no`: only that line's) |

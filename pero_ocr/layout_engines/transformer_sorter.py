@@ -164,7 +164,7 @@ class TransformerRegionSorter:
         region_bboxes = torch.tensor(region_bboxes, dtype=torch.float32, device=self.device).unsqueeze(0)
         query_types = torch.tensor(query_types, dtype=torch.int64, device=self.device).unsqueeze(0)
 
-        image_resized = cv2.resize(image, (self.image_height, self.image_width))
+        image_resized = cv2.resize(image, (self.image_width, self.image_height))
         image_tensor = torch.tensor(image_resized, dtype=torch.uint8, device=self.device).permute(2, 0, 1).unsqueeze(0)
 
         with torch.no_grad():

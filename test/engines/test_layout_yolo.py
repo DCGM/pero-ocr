@@ -91,12 +91,21 @@ def test_earlier_non_text_regions_are_replaced(fake_yolo):
     assert summary(layout) == [('r000', 'image'), ('r001', 'stamp'), ('r002', 'page_number')]
 
 
-@pytest.mark.xfail(reason='LayoutExtractorYolo.get_start_id expects every text region id to start with r<number> and '
-                          'crashes on others, e.g. from PAGE XML written by other tools', strict=True)
-def test_text_region_ids_of_other_tools(fake_yolo):
-    layout = new_page([box_region('TextRegion_1', 50, 450, 750, 850, category='text')])
+@pytest.mark.parametrize('region_ids, first_new_id', [
+    (['TextRegion_1'], 0),
+    (['r007_1', 'TextRegion_1', 'r004'], 8),
+])
+def test_text_region_ids_of_other_tools(fake_yolo, region_ids, first_new_id):
+    source = new_page([box_region(region_id, 50, 450, 750, 850, category='text') for region_id in region_ids])
+    layout = new_page()
+    layout.from_pagexml_string(source.to_pagexml_string())
+
     layout = make_extractor().process_page(IMAGE, layout)
-    assert [region.category for region in layout.regions] == ['text', 'image', 'stamp', 'page_number']
+
+    expected = [(region_id, 'text') for region_id in region_ids]
+    expected.extend((f'r{first_new_id + offset:03d}', category)
+                    for offset, category in enumerate(['image', 'stamp', 'page_number']))
+    assert summary(layout) == expected
 
 
 # --- config and the network call ----------------------------------------------------------------------------------

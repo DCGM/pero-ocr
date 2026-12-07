@@ -20,9 +20,10 @@ def check_line_position(baseline, page_size, margin=20, min_ratio=0.125):
     a second, partially scanned page of the document.
     """
     x_coords = np.array(baseline)[:, 0]
-    if np.any(x_coords < margin) and not np.any(x_coords > page_size[1] * min_ratio):
+    page_width = page_size[1]
+    if np.any(x_coords < margin) and not np.any(x_coords > page_width * min_ratio):
         return False
-    elif np.any(x_coords > (page_size[1] - margin)) and not np.any(x_coords < page_size[1] * min_ratio):
+    elif np.any(x_coords > page_width - margin) and not np.any(x_coords < page_width * (1 - min_ratio)):
         return False
     else:
         return True
@@ -79,9 +80,10 @@ def assign_lines_to_regions(baseline_list, heights_list, textline_list, regions)
 
 
 def retrace_region(region):
-    """ Discards existing region coords and makes new ones from alpha shape
-    around text lines.
-    """
+    """Replace the region polygon with an alpha shape around its lines, if it has any."""
+    if not region.lines:
+        return
+
     region_textlines = [line.polygon for line in region.lines]
     new_polygon = region_from_textlines(region_textlines)
 
@@ -103,6 +105,10 @@ def baseline_to_textline(baseline, heights):
 
     heights = np.array(
         [max(1, heights[0]), max(1, heights[1])]).astype(np.float32)
+
+    if len(baseline) == 1:
+        # Give the reconstructed polygon a width without changing the original baseline.
+        baseline = baseline[0] + np.array([[-1, 0], [1, 0]])
 
     x_diffs = np.diff(baseline[:, 0])
     x_diffs = np.concatenate((x_diffs, x_diffs[-1:]), axis=0)

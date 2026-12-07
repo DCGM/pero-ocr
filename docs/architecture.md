@@ -69,8 +69,9 @@ processes one page at a time: `page_layout = page_parser.process_page(image, pag
 - **Numbered sections.** `[LAYOUT_PARSER_1]`, `[LAYOUT_PARSER_2]`, ... run in the order of their numbers (as strings, so
   `_10` runs before `_2`, issue #96). Numbered `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs, the cropper and then
   the OCR of each number, so that different line categories can be cropped and read by different engines.
-- **After the stages** `PageParser` recomputes every line's confidence from its logits, drops the lines below
-  `FILTER_CONFIDENT_LINES_THRESHOLD` if set, and computes the page confidence.
+- **After the stages** `PageParser` recomputes line confidences from available logits and clears both confidence fields
+  on lines without logits. It warns about missing logits when OCR or decoding is enabled. It then applies
+  `FILTER_CONFIDENT_LINES_THRESHOLD` if set and computes the page confidence.
 - **Paths** in the configuration (models, the OCR json, the language model) are relative to the folder of
   `config.ini`, given to `PageParser` as `config_path`.
 - **Every option** of every section, with its default, and the keys of the OCR model's json are listed in
@@ -146,7 +147,7 @@ decoder works on the logits only: `process_page(page_layout)`).
 | `LAYOUT_POSTPROCESSING` | adjusts the regions: retraces them around their lines |
 | `REGION_WHOLE_PAGE` | one region covering the whole page |
 | `REGION_SIMPLE_THRESHOLD`, `LINES_SIMPLE_THRESHOLD` | model-free regions and lines from thresholding the page: one region around each blob of text, straight lines across a region at the bottom of each band of ink; older engines, kept as they are (#101) |
-| `LINE_FILTER` | removes probably wrong lines after line detection: against the text direction an OrientationNet predicts, slivers of the neighbouring page at the page edges, all lines of a page whose longest line is short; kept as it is (#102) |
+| `LINE_FILTER` | removes probably wrong lines after line detection: against the text direction an OrientationNet predicts, slivers of the neighbouring page at the page edges, all lines of a page whose longest line is short (#102) |
 
 ### Line cropper: `[LINE_CROPPER]`
 
@@ -180,7 +181,7 @@ logits (`pero_ocr/core/confidence_estimation.py`).
 
 - `TYPE = GREEDY`: the best character at every position (what the OCR already gives);
 - `TYPE = FAST-LOG-RAW`: a CTC prefix beam search (`BEAM_SIZE`), optionally with a character language model (`LM`,
-  a TorchScript brnolm model, weighted by `LM_SCALE`).
+  a TorchScript brnolm model). The beam search and final choice both weight the language model score by `LM_SCALE`.
 
 `CONFIDENCE_THRESHOLD` decodes only the lines the OCR was unsure about; `CARRY_H_OVER` starts each line's language
 model state from the line before. The decoder takes the characters from `[OCR] OCR_JSON`; it needs CTC logits, and since

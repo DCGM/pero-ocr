@@ -9,7 +9,7 @@ An engine does the actual work for one kind of config section: a layout method, 
 | `[LAYOUT_PARSER]` | `METHOD = PIANOFORM_MERGER` (`PianoformMerger` with `LayoutEngineYolo`) | `test_pianoform_merger.py` | none: as for `LAYOUT_YOLO`, the braces are found by a model ultralytics loads and runs, and the tests replace ultralytics with a fake (`test/fake_yolo.py`) |
 | `[LAYOUT_PARSER]` | `METHOD = REGION_SORTER_TRANSFORMER` (`TransformerRegionSorter`) | `test_region_sorter_transformer.py` | `consistency/test_region_sorter_transformer.py` |
 | `[LAYOUT_PARSER]` | `METHOD = REGION_SORTER_SMART` (`SmartRegionSorter`, no model) | `test_region_sorters.py` | `consistency/test_smart_sorter.py` |
-| `[LAYOUT_PARSER]` | `METHOD = REGION_SORTER_NAIVE` (`NaiveRegionSorter`) | `test_region_sorters.py` | none: its column clustering is a known bug (strict `xfail`s in `test_region_sorters.py`); freezing it would freeze the bug. Add a check with the fix |
+| `[LAYOUT_PARSER]` | `METHOD = REGION_SORTER_NAIVE` (`NaiveRegionSorter`) | `test_region_sorters.py` | `consistency/test_naive_sorter.py` |
 | `[LAYOUT_PARSER]` | `METHOD = LINE_POSTPROCESSING` (`LinePostprocessor`, no model) | `test_line_postprocessing.py` | `consistency/test_line_postprocessing.py` |
 | `[LAYOUT_PARSER]` | `METHOD = LAYOUT_POSTPROCESSING` (`LayoutPostprocessor`, no model) | `test_layout_postprocessing.py` | `consistency/test_layout_postprocessing.py` |
 | `[LAYOUT_PARSER]` | `METHOD = REGION_WHOLE_PAGE` (`WholePageRegion`) | `test_region_whole_page.py` | none: trivial, one rectangle from the page size, no library underneath |

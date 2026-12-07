@@ -19,8 +19,6 @@ def test_best_hyp_with_lm_weight_one():
     assert bag(1.0).best_hyp() == 'lm'
 
 
-@pytest.mark.xfail(reason='best_hyp() adds lm_sc with weight 1 instead of lm_weight (total_scores() uses lm_weight); '
-                          'production decodes with LM_SCALE < 1, so the final pick over-weights the LM', strict=True)
 @pytest.mark.parametrize('lm_weight', [0.0, 0.1])
 def test_best_hyp_respects_lm_weight(lm_weight):
     assert bag(lm_weight).best_hyp() == 'visual'

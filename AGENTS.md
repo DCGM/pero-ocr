@@ -3,9 +3,12 @@
 Instructions for agents changing pero-ocr. The rules for everybody are in `docs/`: read `docs/CONTRIBUTING.md` before
 any change, and the document for the part you change (`docs/README.md` lists them) before changing it.
 
-- **The repository is public**: never put concrete production details (model names, machines, results or
-  measurements, internal paths, pages) into code, comments, docs, test data, commit messages, issues or pull requests;
-  check the diff before every commit and every unpushed commit before a push (`docs/CONTRIBUTING.md`).
+- **The repository is public.** Keep production model and machine names, benchmark performance measurements,
+  internal paths, and private page data out of code, comments, docs, test data, commit messages, issues, and pull
+  requests. Check the diff before every commit and every unpushed commit before a push (`docs/CONTRIBUTING.md`).
+- **Benchmark consistency summaries go in the public PR.** Include each generated `summary.md` verbatim in the
+  PR's `Tests` section under `GPU tier`, including its numeric differences. Add commentary alongside it when useful.
+  Keep the full consistency reports and underlying records private (`docs/CONTRIBUTING.md`, "The GPU tier").
 - Before changing code or tests, read `docs/testing.md`; how to run the tests: `test/README.md`.
 - Before opening or updating a pull request, read `docs/CONTRIBUTING.md`, "Branches and pull requests" and "Tests":
   its description ends with a `Tests` section (the template has it). When working

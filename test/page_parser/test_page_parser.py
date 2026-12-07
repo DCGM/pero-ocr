@@ -9,6 +9,7 @@ import json
 
 import numpy as np
 import pytest
+from scipy.sparse import csc_matrix
 import torch
 
 from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
@@ -182,12 +183,19 @@ def test_numbered_sections_pair_croppers_with_ocrs(cpu, ctc_json, tmp_path):
     assert texts(layout) == ['a', 'c']
 
 
-def test_section_names(cpu):
+@pytest.mark.parametrize('suffix', ['_0', '_1'])
+def test_section_names(cpu, caplog, suffix):
     """[X] and [X_<n>] are all built; [X] gets the key '-1', the others their number."""
     config = make_config('[PAGE_PARSER]\nRUN_LINE_CROPPER = yes\n' + ''.join(
-        CROPPER.replace('{suffix}', s) for s in ['', '_2', '_10', '_1']))
+        CROPPER.replace('{suffix}', s) for s in ['', '_2', '_10', suffix]))
     parser = pp.PageParser(config, device=cpu)
-    assert set(parser.line_croppers) == {'-1', '1', '2', '10'}
+    assert set(parser.line_croppers) == {'-1', suffix[1:], '2', '10'}
+    warnings = [record.message for record in caplog.records if record.name == pp.__name__]
+    if suffix == '_0':
+        assert len(warnings) == 1
+        assert 'Both [LINE_CROPPER] and [LINE_CROPPER_0] are present' in warnings[0]
+    else:
+        assert warnings == []
 
 
 def ordered_layout_config(parsenet_path, first, second):
@@ -290,14 +298,10 @@ def test_page_of_written_text(cpu, ctc_json):
     assert texts(parser.process_page(image, layout)) == ['bad cab', 'dab']
 
 
-@pytest.mark.xfail(reason='BaseEngineLineOCR.process_lines means to reject crops of the wrong height, but the check is '
-                          'inverted and the ValueError is never raised, so a [LINE_CROPPER] LINE_HEIGHT that does not '
-                          "match the OCR model's line_px_height fails with a numpy broadcast error",
-                   raises=AssertionError, strict=True)
 def test_crop_height_that_does_not_match_the_ocr_model(cpu, ctc_json):
     image, layout = written_page(('bad', 'text'))
     parser = pp.PageParser(ocr_only_config(('', ctc_json, 'pytorch_ocr', None), cropper_height=32), device=cpu)
-    with pytest.raises(ValueError, match='Line height needs to be 40'):
+    with pytest.raises(ValueError, match='Line height needs to be 40.*Got 32'):
         parser.process_page(image, layout)
 
 
@@ -379,6 +383,39 @@ def test_lines_without_confidence_are_never_filtered(cpu):
     region.lines = [TextLine(id='r1-l1', transcription='from PAGE XML')]
     layout.regions = [region]
     assert texts(parser.process_page(PAGE, layout)) == ['from PAGE XML']
+
+
+@pytest.mark.parametrize('stage', ['layout', 'cropper', 'ocr'])
+def test_missing_logits_warning_preserves_confidence_handling(cpu, ctc_json, caplog, stage):
+    if stage == 'layout':
+        config = make_config('[PAGE_PARSER]\nRUN_LAYOUT_PARSER = yes\n'
+                             '[LAYOUT_PARSER]\nMETHOD = REGION_SORTER_NAIVE\n')
+    elif stage == 'cropper':
+        config = make_config('[PAGE_PARSER]\nRUN_LINE_CROPPER = yes\n' + CROPPER, suffix='')
+    else:
+        config = ocr_only_config(('', ctc_json, 'pytorch_ocr', ['title']))
+    config['PAGE_PARSER']['FILTER_CONFIDENT_LINES_THRESHOLD'] = '0.5'
+
+    image, layout = written_page(('a', 'text'), ('a', 'text'))
+    missing, stored = list(layout.lines_iterator())
+    for line in (missing, stored):
+        line.transcription = 'a'
+        line.character_confidences = [0.2]
+        line.transcription_confidence = 0.2
+    stored.logits = csc_matrix([[3.0, -3.0]])
+    stored.characters = ['a', '\u200b']
+
+    result = pp.PageParser(config, device=cpu).process_page(image, layout)
+
+    messages = [record.message for record in caplog.records if 'due to missing logits' in record.message]
+    if stage == 'ocr':
+        assert len(messages) == 1 and missing.id in messages[0]
+    else:
+        assert messages == []
+    assert list(result.lines_iterator()) == [missing, stored]
+    assert missing.character_confidences is None and missing.transcription_confidence is None
+    assert stored.character_confidences[0] > 0.99
+    assert result.confidence == stored.transcription_confidence
 
 
 @pytest.fixture

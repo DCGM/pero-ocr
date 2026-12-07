@@ -64,7 +64,8 @@ for writing) and 2013-07-15. pero-ocr reads PAGE XML written by itself and by ot
 - `TextEquiv conf` is the line's confidence (0 to 1, from the OCR's logits).
 - Coordinates are rounded to whole pixels and clamped to 0; `heights` have one decimal, `conf` three.
 - The 2019 version has `Metadata` with the creator and the time of writing; the 2013 version none.
-- A `ReadingOrder` is written only if the page was read with one.
+- When a page has a `ReadingOrder`, the exported regions follow it. If IDs are prefixed with `validate_id=True`,
+  the region references receive the same prefix.
 
 ### What pero-ocr reads
 
@@ -72,11 +73,12 @@ for writing) and 2013-07-15. pero-ocr reads PAGE XML written by itself and by ot
 - A region without `Coords` gets a polygon around its lines; without lines it is skipped.
 - **A line needs a `Baseline`**; a line without one is skipped with a warning.
 - **Heights** come from `custom` (`{"heights": [...]}`, also the older pero formats); otherwise they are estimated from
-  the line's polygon. A line without a polygon gets one from the baseline and heights.
+  the line's polygon. A line without a polygon gets one from the baseline and heights. For a single-point baseline,
+  this is a narrow rectangle centered horizontally on the point. The baseline itself retains that one point.
 - Points may be given as a `points` attribute or as `Point` elements (2013).
 - `TextEquiv` gives the text and its `conf`.
-- The `ReadingOrder` is read but does not change the order of the regions (a known bug, #96); the regions stay in the
-  order of the file.
+- Regions referenced by `RegionRefIndexed` in a `ReadingOrder` are sorted by index. Unreferenced regions follow
+  them in their original file order.
 
 What a round trip keeps: regions, lines, baselines, heights, polygons (rounded), categories, text and confidences. The
 logits are not in PAGE XML; they are kept in their own file (below).
@@ -144,8 +146,9 @@ A `.logits` file is a Python pickle of a dictionary:
   and baselines (red) drawn on it; optionally the region numbers in reading order (`--output-render-order`) and the
   categories of non-text regions (`--output-render-category`).
 - **Line images** (`--output-line-path`): every line crop, the straightened strip the OCR read, as
-  `<page>-<line id>.jpg`. If the path contains `lmdb`, they go into an LMDB database instead, under the same keys, and
-  only lines with text are written (for building training data).
+  `<page>-<line id>.jpg`. The export skips lines without a crop, for example when the cropper is limited to certain
+  categories. If the path contains `lmdb`, the crops go into an LMDB database under the same keys. Both formats
+  include crops from lines without a transcription.
 - **Text of all lines** (`--output-transcriptions-file-path`): one file for the whole run, a line `<page>-<line id>.jpg
   <text>` for every line with text, which pairs with the line images.
 - **Two-layer PDF** (`user_scripts/produce_2layer_pdf.py`): the page image with the recognized text as an invisible,

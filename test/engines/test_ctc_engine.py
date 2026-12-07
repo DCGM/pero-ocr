@@ -31,6 +31,12 @@ def test_transcription(engine, n_runs):
     assert transcriptions == ['a' * n_runs]
 
 
+@pytest.mark.parametrize('shape', [(40, 64), (40, 64, 1), (40, 64, 4), (40, 64, 3, 1)])
+def test_rejects_crops_without_three_color_channels(engine, shape):
+    with pytest.raises(ValueError, match='Line crops need three color channels'):
+        engine.process_lines([np.zeros(shape, dtype=np.uint8)])
+
+
 def test_logits_format(engine):
     lines = [line_image(3), line_image(1)]
     _, logits, coords = engine.process_lines(lines)

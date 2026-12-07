@@ -1,0 +1,10 @@
+{
+ "git_commit": "1afa43e",
+ "pero_ocr_uncommitted_changes": true,
+ "python": "3.12.16",
+ "torch": "2.13.0+cu129",
+ "numpy": "2.5.5",
+ "opencv": "5.1.0",
+ "scipy": "1.18.1",
+ "shapely": "2.2.0"
+}

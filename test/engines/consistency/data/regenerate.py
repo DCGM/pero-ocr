@@ -5,7 +5,7 @@
     python test/engines/consistency/data/regenerate.py lm                   # only the named engines
     python test/engines/consistency/data/regenerate.py --outputs-only ctc   # keep model and input, recompute output
 
-Names: ctc, transformer, layout_cnn, lm, region_sorter_transformer, line_filter (tiny models); smart_sorter,
+Names: ctc, transformer, layout_cnn, lm, region_sorter_transformer, line_filter (tiny models); smart_sorter, naive_sorter,
 line_postprocessing, layout_postprocessing, cropper, region_simple_threshold and lines_simple_threshold (no model).
 
 For every name, data/<name>/ holds the frozen model, the frozen input (input.npz, input.json), the output the engine
@@ -276,9 +276,20 @@ def _region_inputs(pages):
     return inputs
 
 
+def naive_sorter_input():
+    """Two columns with staggered top edges and nearby left edges within each column, plus an empty page."""
+    pages = {
+        'two_columns': [smart_sorter_region(box) for box in [
+            (465, 80, 760, 420), (60, 540, 360, 940), (430, 460, 750, 940), (40, 100, 370, 500),
+        ]],
+        'empty': [],
+    }
+    return _region_inputs(pages), {'config': {}, 'page_size': [1000, 800], 'pages': list(pages)}
+
+
 def line_postprocessing_input():
-    """Lines shorter than their regions, under the three things LINE_POSTPROCESSING does: stretching to the region
-    border, stretching by pixels, resampling to ten points. Tilted regions only with a single line: with more,
+    """Lines shorter than their regions, stretched to the region border or by pixels, resampled to ten points,
+    or given heights from their region. Tilted regions only with a single line: with more,
     stretching to the border is a known bug (test/engines/test_line_postprocessing.py)."""
     column = [(120, 560, 140 + 50 * i) for i in range(4)]
     pages = {
@@ -290,13 +301,14 @@ def line_postprocessing_input():
     }
     off = dict(STRETCH_LINES=0, RESAMPLE_LINES='no', HEIGHTS_FROM_REGIONS='no')
     configs = {'stretch_to_border': {**off, 'STRETCH_LINES': 'max'}, 'stretch_by_20px': {**off, 'STRETCH_LINES': 20},
-               'resample': {**off, 'RESAMPLE_LINES': 'yes'}}
+               'resample': {**off, 'RESAMPLE_LINES': 'yes'},
+               'heights_from_regions': {**off, 'HEIGHTS_FROM_REGIONS': 'yes'}}
     return _region_inputs(pages), {'configs': configs, 'page_size': [600, 800], 'pages': list(pages)}
 
 
 def layout_postprocessing_input():
     """Regions whose outlines do not fit their lines, retraced around them: a column, the same tilted by 8 degrees,
-    lines far apart, and two regions. Regions without lines are a known bug (test_layout_postprocessing.py)."""
+    lines far apart, and two regions. A region without lines keeps its polygon."""
     column = [(120, 560, 140 + 50 * i) for i in range(4)]
     pages = {
         'column': [postprocessing_region((40, 40, 760, 560), column)],
@@ -304,6 +316,8 @@ def layout_postprocessing_input():
         'lines_far_apart': [postprocessing_region((40, 40, 760, 560), [(100, 300, 120), (450, 700, 480)])],
         'two_regions': [postprocessing_region((20, 20, 390, 580), [(60, 340, 100 + 60 * i) for i in range(4)]),
                         postprocessing_region((410, 20, 780, 580), [(450, 740, 300 + 60 * i) for i in range(3)])],
+        'region_without_lines': [postprocessing_region((40, 40, 360, 560), []),
+                                 postprocessing_region((400, 40, 760, 560), [(460, 700, 160)])],
     }
     return _region_inputs(pages), {'configs': {'retrace': {'RETRACE_REGIONS': 'yes'}}, 'page_size': [600, 800],
                                    'pages': list(pages)}
@@ -426,9 +440,8 @@ def lines_simple_threshold_input():
 def line_filter_input():
     """Pages with regions and lines for LINE_FILTER: the page image paints what the OrientationNet stand-in predicts
     (test/tiny_models.py: white horizontal, green upwards, blue downwards). Lines running up and down in areas of
-    either direction, left to right, tilted and upside down; slivers at the left and right page edges and long lines
-    from the left edge; a page of short lines. Lines reaching the right page edge are a known bug
-    (test/engines/test_line_filter.py)."""
+    either direction, left to right, tilted and upside down; slivers and long lines at both page edges;
+    a page of short lines."""
     height, width = 600, 1000
     image = np.full((height, width, 3), 255, dtype=np.uint8)
     image[100:500, 100:300] = tiny_models.ORIENTATION_UP
@@ -447,6 +460,7 @@ def line_filter_input():
         'incomplete_page': [(_box(0, 50, 130, 550), [line([[5, 100], [100, 100]]), line([[10, 200], [700, 200]])]),
                             (_box(150, 50, 850, 550), [line([[200, 300], [800, 300]]), line([[25, 400], [100, 400]])]),
                             (_box(880, 50, 1000, 550), [line([[900, 500], [995, 500]])])],
+        'long_line_at_right_edge': [(_box(250, 50, 1000, 550), [line([[300, 300], [990, 300]])])],
         'short_lines': [(_box(100, 100, 900, 500), [line([[200, 200], [350, 200]]), line([[200, 300], [420, 300]]),
                                                     up(600)])],
     }
@@ -471,6 +485,7 @@ def line_filter_input():
 
 INPUTS = {'ctc': ctc_input, 'transformer': transformer_input, 'layout_cnn': layout_cnn_input, 'lm': lm_input,
           'region_sorter_transformer': region_sorter_transformer_input, 'smart_sorter': smart_sorter_input,
+          'naive_sorter': naive_sorter_input,
           'line_postprocessing': line_postprocessing_input, 'layout_postprocessing': layout_postprocessing_input,
           'cropper': cropper_input, 'region_simple_threshold': region_simple_threshold_input,
           'lines_simple_threshold': lines_simple_threshold_input, 'line_filter': line_filter_input}

@@ -84,7 +84,7 @@ class TextLine(object):
         dense_logits = self.get_dense_logits(zero_logit_value)
         return log_softmax(dense_logits)
 
-    def calculate_confidences(self, default_transcription_confidence=None):
+    def calculate_confidences(self, default_transcription_confidence=None, *, warn_missing_logits=True):
         if self.token_separator:
             # Confidences are computed per character of the transcription, which does not match token logits.
             self.character_confidences = None
@@ -92,7 +92,8 @@ class TextLine(object):
             return
 
         if self.logits is None:
-            logger.warning(f'Error: Unable to calculate confidences for line {self.id} due to missing logits.')
+            if warn_missing_logits:
+                logger.warning(f'Error: Unable to calculate confidences for line {self.id} due to missing logits.')
             self.character_confidences = None
             self.transcription_confidence = None
             return
@@ -771,9 +772,6 @@ class PageLayout(object):
         if file is not None:
             self.from_pagexml(file)
 
-        if self.reading_order is not None and len(self.regions) > 0:
-            self.sort_regions_by_reading_order()
-
     def calculate_confidence(self):
         transcription_confidences = [line.transcription_confidence for line in self.lines_iterator([None, 'text'])
                                      if line.transcription_confidence is not None]
@@ -796,6 +794,9 @@ class PageLayout(object):
             region_layout = RegionLayout.from_pagexml(region, schema)
             if region_layout is not None:
                 self.regions.append(region_layout)
+
+        if self.reading_order:
+            self.sort_regions_by_reading_order()
 
     def to_pagexml_tree(self, creator: str = 'Pero OCR', validate_id: bool = False,
                           version: PAGEVersion = PAGEVersion.PAGE_2019_07_15):
@@ -829,7 +830,7 @@ class PageLayout(object):
 
         if self.reading_order is not None and self.reading_order != {}:
             self.sort_regions_by_reading_order()
-            self.reading_order_to_pagexml(page)
+            self.reading_order_to_pagexml(page, validate_id=validate_id)
 
         for region_layout in self.regions:
             region_layout.to_pagexml(page, validate_id=validate_id)
@@ -961,16 +962,16 @@ class PageLayout(object):
             self.regions.append(region_layout)
 
     def sort_regions_by_reading_order(self):
-        self.regions = sorted(self.regions, key=lambda k: self.reading_order[k] if k in self.reading_order else float("inf"))
+        self.regions = sorted(self.regions, key=lambda region: self.reading_order.get(region.id, float('inf')))
 
-    def reading_order_to_pagexml(self, page_element: ET.SubElement):
+    def reading_order_to_pagexml(self, page_element: ET.SubElement, validate_id: bool = False):
         reading_order_element = ET.SubElement(page_element, "ReadingOrder")
         ordered_group_element = ET.SubElement(reading_order_element, "OrderedGroup")
         ordered_group_element.set("id", "reading_order")
 
         for region_id, region_index in self.reading_order.items():
             indexed_region_element = ET.SubElement(ordered_group_element, "RegionRefIndexed")
-            indexed_region_element.set("regionRef", region_id)
+            indexed_region_element.set("regionRef", export_id(region_id, validate_id))
             indexed_region_element.set("index", str(region_index))
 
     def _gen_logits(self, missing_line_logits_ok=False):

@@ -11,9 +11,7 @@ from test.configs import section
 
 PAGE_SIZE = (1000, 800)  # height, width
 IMAGE = np.zeros(PAGE_SIZE + (3,), dtype=np.uint8)
-NAIVE_BUG = pytest.mark.xfail(reason='NaiveRegionSorter.sort_regions clusters columns by y_min instead of x_min',
-                              strict=True)
-SORTERS = ['REGION_SORTER_SMART', pytest.param('REGION_SORTER_NAIVE', marks=NAIVE_BUG)]
+SORTERS = ['REGION_SORTER_SMART', 'REGION_SORTER_NAIVE']
 
 
 def make(method, **options):
@@ -76,17 +74,14 @@ def test_side_by_side_columns(method):
     assert ids(layout) == ['left', 'right']
 
 
-@pytest.mark.parametrize('method, n', [
-    ('REGION_SORTER_SMART', 0), ('REGION_SORTER_SMART', 1), ('REGION_SORTER_NAIVE', 1),
-    pytest.param('REGION_SORTER_NAIVE', 0, marks=pytest.mark.xfail(
-        reason='NaiveRegionSorter crashes on a page without regions: DBSCAN gets an empty array', strict=True)),
-])
+@pytest.mark.parametrize('method', SORTERS)
+@pytest.mark.parametrize('n', [0, 1])
 def test_fewer_than_two_regions(method, n):
     regions = [region('only', *TITLE)][:n]
     assert ids(make(method).process_page(IMAGE, page(*regions))) == ['only'][:n]
 
 
-@pytest.mark.parametrize('method', ['REGION_SORTER_SMART', 'REGION_SORTER_NAIVE'])
+@pytest.mark.parametrize('method', SORTERS)
 def test_regions_keep_their_content(method):
     layout = scrambled()
     before = {r.id: (r, r.polygon.copy(), [line.baseline.copy() for line in r.lines]) for r in layout.regions}
@@ -137,9 +132,7 @@ def test_naive_sorter_column_gap_from_image_width_denominator():
 
 @pytest.mark.parametrize('parameter, expected', [
     (0.1, ['left_top', 'right_top', 'left_bottom', 'right_bottom']),  # the default: a 5 % overlap does not count
-    pytest.param(0.01, ['left_top', 'left_bottom', 'right_top', 'right_bottom'], marks=pytest.mark.xfail(
-        reason='SmartRegionSorter reads FakeIntersectionParameter, but CoupledRegions.divide_and_order calls '
-               'intersect() without it, so the default 0.1 always applies', strict=True)),
+    (0.01, ['left_top', 'left_bottom', 'right_top', 'right_bottom']),
 ])
 def test_smart_sorter_fake_intersection_parameter(parameter, expected):
     """Regions that overlap vertically by less than FakeIntersectionParameter (of both heights) count as one above the

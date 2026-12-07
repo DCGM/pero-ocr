@@ -118,9 +118,6 @@ def test_all_off_changes_nothing():
 
 # --- HEIGHTS_FROM_REGIONS -----------------------------------------------------------------------------------------
 
-@pytest.mark.xfail(reason="PostprocessingEngine.get_heights_from_regions scores lines with an undefined name "
-                          "'baseline' (meant: line.baseline), so HEIGHTS_FROM_REGIONS = yes always raises NameError",
-                   strict=True)
 def test_heights_from_regions_keep_the_biggest_line():
     """For regions that are one line each (e.g. from a word or line detector): the region box gives the heights."""
     lines = [straight_line('short', 300, 350, 150), straight_line('long', 100, 700, 160)]

@@ -25,17 +25,19 @@ def parse_arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument('-c', '--config', required=True, help='Path to input config file.')
     parser.add_argument('-s', '--skip-processed', action='store_true', required=False,
-                        help='If set, already processed files are skipped.')
+                        help='Skip already processed files and exit successfully if no pages are left.')
     parser.add_argument('-i', '--input-image-path', help='')
     parser.add_argument('-x', '--input-xml-path', help='')
     parser.add_argument('--input-logit-path', help='')
     parser.add_argument('--output-xml-path', help='')
     parser.add_argument('--output-render-path', help='')
-    parser.add_argument('--output-render-order', default=False, action='store_true',
-                        help='Render the order numbers for regions and lines.')
-    parser.add_argument('--output-render-category', default=False, action='store_true',
-                        help='Render category tags for every non-text region.')
-    parser.add_argument('--output-line-path', help='')
+    parser.add_argument('--output-render-order', action='store_true',
+                        help='Render region order numbers. If omitted, use OUTPUT_RENDER_ORDER from the config.')
+    parser.add_argument('--output-render-category', action='store_true',
+                        help='Render category tags for non-text regions. If omitted, use OUTPUT_RENDER_CATEGORY '
+                             'from the config.')
+    parser.add_argument('--output-line-path', help='Export available line crops as JPEGs, or to an LMDB if the path '
+                                                 'contains "lmdb".')
     parser.add_argument('--output-logit-path', help='')
     parser.add_argument('--output-alto-path', help='')
     parser.add_argument('--output-transcriptions-file-path', help='')
@@ -128,7 +130,7 @@ class LMDB_writer(object):
         all_lines = sorted(all_lines, key=lambda x: x.id)
         records_to_write = {}
         for line in all_lines:
-            if line.transcription:
+            if line.crop is not None:
                 key = f'{file_id}-{line.id}.jpg'
                 img = cv2.imencode('.jpg', line.crop.astype(np.uint8), [int(cv2.IMWRITE_JPEG_QUALITY), 95])[1].tobytes()
                 records_to_write[key] = img
@@ -203,8 +205,8 @@ class Computator:
                     lmdb_writer = LMDB_writer(self.output_line_path)
                     lmdb_writer(page_layout, file_id)
                 else:
-                    for region in page_layout.regions:
-                        for line in region.lines:
+                    for line in page_layout.lines_iterator():
+                        if line.crop is not None:
                             cv2.imwrite(
                                 os.path.join(self.output_line_path, f'{file_id}-{line.id}.jpg'),
                                 line.crop.astype(np.uint8),
@@ -259,10 +261,10 @@ def main():
         config['PARSE_FOLDER']['OUTPUT_XML_PATH'] = args.output_xml_path
     if args.output_render_path is not None:
         config['PARSE_FOLDER']['OUTPUT_RENDER_PATH'] = args.output_render_path
-    if args.output_render_order is not None:
-        config['PARSE_FOLDER']['OUTPUT_RENDER_ORDER'] = 'yes' if args.output_render_order else 'no'
-    if args.output_render_category is not None:
-        config['PARSE_FOLDER']['OUTPUT_RENDER_CATEGORY'] = 'yes' if args.output_render_category else 'no'
+    if args.output_render_order:
+        config['PARSE_FOLDER']['OUTPUT_RENDER_ORDER'] = 'yes'
+    if args.output_render_category:
+        config['PARSE_FOLDER']['OUTPUT_RENDER_CATEGORY'] = 'yes'
     if args.output_line_path is not None:
         config['PARSE_FOLDER']['OUTPUT_LINE_PATH'] = args.output_line_path
     if args.output_logit_path is not None:
@@ -351,6 +353,10 @@ def main():
                 filtered_images_to_process.append(image_file_name)
         ids_to_process = filtered_ids_to_process
         images_to_process = filtered_images_to_process
+
+    if not ids_to_process:
+        logger.info('No pages to process.')
+        return
 
     word_splitters = set(list(args.word_splitters)) if args.word_splitters else None
 

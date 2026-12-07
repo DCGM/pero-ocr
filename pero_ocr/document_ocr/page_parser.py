@@ -1,7 +1,6 @@
 import numpy as np
 
 import logging
-from multiprocessing import Pool
 import math
 import time
 import re
@@ -240,7 +239,6 @@ class LayoutExtractor(object):
             smooth_line_predictions=config.getboolean('SMOOTH_LINE_PREDICTIONS', fallback=True),
             paragraph_line_threshold=config.getfloat('PARAGRAPH_LINE_THRESHOLD', fallback=0.3),
         )
-        self.pool = Pool(1)
 
     def process_page(self, img, page_layout: PageLayout):
         page_layout, page_layout_no_text = helpers.split_page_layout(page_layout)
@@ -387,24 +385,18 @@ class LayoutExtractorYolo(object):
 
     @staticmethod
     def get_start_id(used_ids: list) -> int:
-        """Get int from which to start id naming for new regions.
-
-        Expected region id is in format rXXX, where XXX is number.
-        """
-        used_region_ids = sorted(used_ids)
-        if not used_region_ids:
-            return 0
-
-        ids = []
-        for id in used_region_ids:
-            id = re.match(r'r(\d+)', id).group(1)
+        """Start after the highest existing r<number> prefix, or at zero."""
+        next_id = 0
+        for region_id in used_ids:
+            match = re.match(r'r(\d+)', region_id)
+            if match is None:
+                continue
             try:
-                ids.append(int(id))
+                region_number = int(match.group(1))
             except ValueError:
-                pass
-
-        last_used_id = sorted(ids)[-1]
-        return last_used_id + 1
+                continue
+            next_id = max(next_id, region_number + 1)
+        return next_id
 
 
 class PianoformMerger(object):
@@ -550,14 +542,18 @@ class PageOCR:
         self.beam_size = config.getint('BEAM_SIZE', fallback=1)
         self.beam_merging = config["BEAM_MERGING"] if 'BEAM_MERGING' in config else "best"
 
-        if 'METHOD' in config and config['METHOD'] == "pytorch_ocr-transformer":
+        method = config.get('METHOD', fallback='pytorch_ocr')
+        if method == 'pytorch_ocr-transformer':
             self.ocr_engine = TransformerEngineLineOCR(json_file, self.device,
                                                        substitute_output_atomic=self.substitute_output_atomic,
                                                        beam_size=self.beam_size,
                                                        beam_merging=self.beam_merging)
-        else:
+        elif method == 'pytorch_ocr':
             self.ocr_engine = PytorchEngineLineOCR(json_file, self.device,
                                                    substitute_output_atomic=self.substitute_output_atomic)
+        else:
+            raise ValueError(f"Unknown OCR method {method!r} in [{config.name}]. "
+                             "Use 'pytorch_ocr' or 'pytorch_ocr-transformer'.")
 
     def process_page(self, img, page_layout: PageLayout):
         lines_to_process = []
@@ -704,8 +700,9 @@ class PageParser(object):
         if self.run_decoder:
             page_layout = self.decoder.process_page(page_layout)
 
+        warn_missing_logits = self.run_ocr or self.run_decoder
         for line in page_layout.lines_iterator():
-            line.calculate_confidences()
+            line.calculate_confidences(warn_missing_logits=warn_missing_logits)
 
         if self.filter_confident_lines_threshold > 0:
             page_layout = self.filter_confident_lines(page_layout)
@@ -738,9 +735,9 @@ class PageParser(object):
                     f'Use only {section_name}_[0-9]+.')
             sections[section_id] = config_section
 
-        if 0 in sections.keys() and -1 in sections.keys():
-            logger.warning(f'Warning: sections {sections[0]} and {sections[-1]} are both present. '
-                           f'Use only names following {section_name}_[0-9]+ convention.')
+        if '-1' in sections and '0' in sections:
+            logger.warning('Both [%s] and [%s] are present. Use numbered section names for both.',
+                           sections['-1'], sections['0'])
 
         for section_id, section_full_name in sections.items():
             sections[section_id] = section_factory(config[section_full_name],

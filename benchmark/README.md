@@ -141,7 +141,7 @@ which is rarely needed.
 `BIG_MODEL_PARAMETERS` parameters in `infer.py`, the large transformers): several big models at once can load the GPU
 to its limit; the smaller transformers and the CTC models run next to them. `--decoder-jobs` (10) decoder units run at
 a time besides them, in all; each needs about one CPU core (the beam search) and keeps a GPU busy too: its LM runs a
-small batch at every beam step, so a GPU serves only a few decoders at full speed. The benchmark runs on GPUs only,
+small batch at every beam step, so a GPU serves only a few decoders at full speed. Official records are made on GPUs,
 chosen as in `parse_folder.py` (`pero_ocr/utils/device.py`): by default (`--device cuda`) every unit runs on the first GPU
 the run sees. On a machine with several GPUs, `--device cuda:0,cuda:1,cuda:2,cuda:3` spreads the units over them
 (`--jobs` layout and OCR units on each, the decoders on the least loaded); `--decoder-device` gives the decoders other
@@ -152,6 +152,28 @@ on one GPU with `--jobs 1` runs every unit in that process, on it. `--claim-gpus
 that nobody runs anything on, with safe-gpu (`pip install "pero-ocr[safe-gpu]"`; under its machine-wide lock, so
 other safe-gpu users see them taken until the run ends), and fails when fewer are free; `--device` runs on the GPUs
 given, whether others use them or not.
+
+`--device cpu` runs a free run (`--out`) on the CPU with no GPU visible, so every model loads its CPU version
+(`pero_ocr/README.md`, "Model files"). The crop pool (`--crop-workers`) finishes before the layout, OCR and decoder
+units start.
+With the default `--jobs 1`, these units run one at a time in the run's process for isolated timings. With
+`--jobs N` greater than 1, each unit runs in its own process after its dependencies finish. All stages after
+cropping share the N slots, and `--decoder-jobs` (default 10) caps how many of those slots decoders can use.
+`--min-free-gb` and `--stagger` control worker launches just as on the GPU. `--claim-gpus`, `--decoder-device`
+and the per-GPU cap `--big-jobs` apply to GPU runs.
+
+`--cpu-threads N` limits torch, numpy's math library and opencv to N threads per job. Without it, the libraries use
+their defaults in every process. This command runs two jobs with three threads each on a six-core machine.
+
+    python benchmark/infer/infer.py --registry R.yaml --out ~/bench/cpu --device cpu --jobs 2 --cpu-threads 3
+
+Parallel runs measure throughput under shared CPU load. Use a separate output folder for isolated per-unit timings.
+The benchmark's `run.json` records the job options used. Its `environment.json` records no GPU and includes the CPU
+model, logical core count and torch's thread count. A CPU run cannot add to a GPU run's records or to a CPU run
+with other threads. A model without a CPU version fails there; a unit that cannot run on the
+CPU (a layout whose export is GPU-only, say) is adopted from the GPU run (`--adopt-from <gpu run> --adopt <unit>
+--force-environment`, noted in `forced.json`), so the stages after it run on the CPU from its output. Compare the two
+runs with `consistency.py --base <gpu run> --new <cpu run>`, and their speed in their `report.md`.
 
 Official and free runs:
 

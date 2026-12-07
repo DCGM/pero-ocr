@@ -1,4 +1,4 @@
-"""The line filter (LineFilter, LINE_FILTER, kept as it is: #102) must still keep exactly the frozen lines and regions
+"""The line filter (LineFilter, LINE_FILTER) must still keep exactly the frozen lines and regions
 of the frozen pages under each of its filters, the direction filter with the frozen OrientationNet stand-in: it also
 checks that a frozen OrientationNet still loads and predicts the same directions.
 

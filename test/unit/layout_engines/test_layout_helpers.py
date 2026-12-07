@@ -3,7 +3,6 @@ the line polygon from a baseline and its heights (baseline_to_textline)."""
 import unittest
 
 import numpy as np
-import pytest
 
 from pero_ocr.layout_engines import layout_helpers
 
@@ -42,9 +41,8 @@ def test_textline_around_a_horizontal_baseline():
     assert polygon.tolist() == [[10, 15], [50, 15], [50, 23], [10, 23]]
 
 
-@pytest.mark.xfail(reason='#96: baseline_to_textline crashes (ValueError, non-broadcastable output operand) on a '
-                          'baseline with a single point; such lines exist in annotated data', strict=True)
 def test_textline_around_a_single_point_baseline():
-    polygon = layout_helpers.baseline_to_textline(np.array([[10., 20.]]), [5, 3])
-    assert polygon[:, 1].min() == pytest.approx(15)
-    assert polygon[:, 1].max() == pytest.approx(23)
+    baseline = np.array([[10., 20.]])
+    polygon = layout_helpers.baseline_to_textline(baseline, [5, 3])
+    np.testing.assert_array_equal(polygon, [[9, 15], [11, 15], [11, 23], [9, 23]])
+    np.testing.assert_array_equal(baseline, [[10, 20]])

@@ -148,8 +148,6 @@ def test_lm_overrides_an_ambiguous_character(wrapper):
     assert lm_decoder(wrapper)(AMBIGUOUS_AFTER_A).best_hyp() == 'ab'
 
 
-@pytest.mark.xfail(reason='BagOfHypotheses.best_hyp() adds the LM score with weight 1 instead of lm_weight, so the '
-                          'final pick ignores LM_SCALE', strict=True)
 def test_lm_scale_zero_disables_the_lm(wrapper):
     assert lm_decoder(wrapper, lm_scale=0.0)(AMBIGUOUS_AFTER_A).best_hyp() == 'ac'
 

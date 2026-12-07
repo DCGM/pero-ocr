@@ -68,6 +68,7 @@ instead (`docs/input-and-output.md`, "Other outputs"). From Python, `EngineLineC
 scale=...).crop(image, baseline, heights)` (`pero_ocr/core/crop_engine.py`) crops one line.
 
 The crops are 8-bit images with three channels in OpenCV's order, **BGR**, also for a grayscale page.
+The OCR engines reject crops whose array shape is different from `(line_px_height, width, 3)`.
 
 - **Heights from the same source as at inference.** A line is cropped around its baseline, as high as its heights say
   (how far the text reaches above and below the baseline). pero-ocr's layout model gives every line its heights;

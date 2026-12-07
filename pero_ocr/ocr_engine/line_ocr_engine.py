@@ -61,19 +61,21 @@ class BaseEngineLineOCR(object):
     def process_lines(self, lines, sparse_logits=True, tight_crop_logits=False, no_logits=False):
         """Runs ocr network on multiple lines.
         Args:
-            lines (iterable): contains cropped lines as numpy arrays.
+            lines (sequence): cropped lines as arrays of shape (line_px_height, width, 3).
 
         Returns:
             transcripts (list of strings): contains UTF-8 line transcripts
             logits (list of sparse matrices): character logits for lines
         """
 
-        # check line crops for correct shape
         for line in lines:
-            if line.shape[0] == self.line_px_height:
-                ValueError("Line height needs to be {} for this ocr network and is {} instead.".format(self.line_px_height, line.shape[0]))
-            if line.shape[2] == 3:
-                ValueError("Line crops need three color channes, but this one has {}.".format(line.shape[2]))
+            if line.ndim != 3 or line.shape[2] != 3:
+                raise ValueError("Line crops need three color channels in (height, width, 3) order. "
+                                 f"Got shape {line.shape}.")
+            if line.shape[0] != self.line_px_height:
+                raise ValueError(
+                    f"Line height needs to be {self.line_px_height} for this OCR network. Got {line.shape[0]}."
+                )
 
         all_transcriptions = [None]*len(lines)
         all_logits = [None]*len(lines)
