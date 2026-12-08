@@ -67,8 +67,7 @@ for writing) and 2013-07-15. pero-ocr reads PAGE XML written by itself and by ot
 - When a page has a `ReadingOrder`, the exported regions follow it. If IDs are prefixed with `validate_id=True`,
   the region references receive the same prefix.
 - A region sorter updates an existing `ReadingOrder` to match its result, so the region sequence and indexes agree
-  on export. The smart sorter preserves the original region and line coordinates, including whether the polygon
-  repeats its first vertex at the end.
+  on export. The smart sorter preserves the original region and line coordinates.
 
 ### What pero-ocr reads
 
