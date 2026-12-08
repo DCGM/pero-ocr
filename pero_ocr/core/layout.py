@@ -73,6 +73,11 @@ class TextLine(object):
         self.transcription_confidence = transcription_confidence
         self.category = category
 
+    @property
+    def has_transformer_logits(self):
+        # The saved alphabet includes the transformer sentence boundary and ignored symbol.
+        return self.characters is not None and tuple(self.characters[-2:]) == ('\u200B', '')
+
     def get_dense_logits(self, zero_logit_value: int = -80):
         dense_logits = self.logits.toarray()
         dense_logits[dense_logits == 0] = zero_logit_value

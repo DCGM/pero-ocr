@@ -103,6 +103,8 @@ ALTO is what libraries and digitization systems take; unlike PAGE XML it has wor
   decoding steps instead, so its words have no reliable positions; placing the words of a transformer's text needs
   the logits of a CTC model with the same characters, which pero-ocr does not combine by itself. When the text cannot be aligned (no logits, or text
   the logits cannot explain), the words are spread evenly over the line with a warning.
+- `parse-folder` requires a CTC OCR stage or input logits for ALTO export. Supply CTC logits for positional
+  alignment when exporting from stored logits.
 - **Hyphenation.** A word broken at the end of a line (ending with a character from `word_splitters`, `-` by default)
   gets the whole word in `SUBS_CONTENT` on both parts (`SUBS_TYPE` `HypPart1` and `HypPart2`). `parse-folder` does
   this only with `--word-splitters` (#96).
@@ -123,10 +125,9 @@ does not read ALTO yet (#96).
 ## Logits
 
 What the OCR saw, character by character: for every line, a matrix with one row per position along the line (CTC) or
-per decoding step (transformer) and one column per character, plus the CTC blank. pero-ocr keeps them because the
-confidences, the language-model decoding and the ALTO word positions are all computed from them, and stored logits
-let these be computed again later without the image and the OCR: `parse-folder -x pages/ --input-logit-path logits/`
-with a decoder, or with `--output-alto-path`.
+per decoding step (transformer) and one column per character or special symbol. `parse-folder` can export logits
+from either OCR method. Stored CTC logits can be reused for [decoding](../pero_ocr/decoding/README.md) or
+ALTO word alignment without rerunning OCR, using `parse-folder -x pages/ --input-logit-path logits/`.
 
 A `.logits` file is a Python pickle of a dictionary:
 

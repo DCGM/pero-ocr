@@ -70,14 +70,14 @@ def run(unit, registry, dataset, out):
 
 
 def lines_to_decode(page_decoder, layout):
-    """{line id: logit frames} of the lines a PageDecoder will decode: its categories, with logits, and not confident
+    """{line id: logit frames} of the lines a PageDecoder will decode: its categories, with CTC logits, and not confident
     enough to keep the OCR text (pero-ocr's own test, line_confident_enough, with its threshold); the frames are those
     it decodes (prepare_dense_logits: every frame, the padding included)."""
     from pero_ocr.document_ocr.page_parser import line_confident_enough, prepare_dense_logits
     threshold = page_decoder.line_confidence_threshold
     out = {}
     for line in layout.lines_iterator(page_decoder.categories):
-        if line.logits is None:
+        if line.logits is None or line.has_transformer_logits:
             continue
         logits = prepare_dense_logits(line)
         if threshold is None or not line_confident_enough(logits, threshold):
@@ -86,7 +86,5 @@ def lines_to_decode(page_decoder, layout):
 
 
 def decoder_charset(ocr_engine):
-    """The characters a decoder reads the logits of an OCR engine with: the OCR engine's own (its [OCR] OCR_JSON), as
-    for a decoder in the same config as the OCR. The decoder's own [OCR] OCR_JSON is not used: a decoder can decode
-    OCR engines with different char sets, and its config keeps its own section for the record."""
+    """The OCR engine's JSON, used as an alphabet fallback for legacy logits without per-line metadata."""
     return os.path.abspath(os.path.join(ocr_engine.folder, ocr_engine.config()['OCR']['OCR_JSON']))

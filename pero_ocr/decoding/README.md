@@ -1,9 +1,12 @@
 # Decoders
 
 The `[DECODER]` stage uses CTC logits to replace line transcriptions. It can run after CTC OCR or on
-[stored logits](../../docs/input-and-output.md#logits). The decoder reads its character list from `OCR_JSON`
-in the unnumbered `[OCR]` section, so that section is required even when OCR is disabled. The character list
-must match the logits.
+[stored logits](../../docs/input-and-output.md#logits). Each line's character list identifies its logit columns,
+so different OCR sections can supply different alphabets and transformer lines keep their OCR text. Decoder-only
+runs with per-line character metadata need no OCR section.
+
+For legacy logits without character metadata, provide a matching CTC `OCR_JSON` in `[OCR]` or in a sole numbered
+CTC OCR section. If several CTC OCR sections are configured, `[OCR]` supplies the legacy alphabet.
 
 ## Shared settings
 
@@ -21,7 +24,9 @@ recover text directly from CTC logits. It has no additional settings.
 ## `FAST-LOG-RAW`
 
 Uses CTC prefix beam search to keep several possible transcriptions at each step. An optional character language
-model can rank those candidates alongside the OCR scores.
+model can rank those candidates alongside the OCR scores. The decoder maps each OCR alphabet to the same LM
+vocabulary by character. Existing model pairs with aligned alphabets retain their spare LM slots for unsupported
+OCR characters.
 
 | option | default | meaning |
 |---|---|---|

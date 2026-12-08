@@ -68,17 +68,26 @@ def ocr_factory(config, device, config_path=''):
 
 def page_decoder_factory(config, device, config_path=''):
     from pero_ocr.decoding import decoding_itf
-    ocr_chars = decoding_itf.get_ocr_charset(compose_path(config['OCR']['OCR_JSON'], config_path))
 
     use_cpu = config['DECODER'].getboolean('USE_CPU')
     device = device if not use_cpu else torch.device("cpu")
+    build_decoder = decoding_itf.decoder_builder(config['DECODER'], device, config_path)
 
-    decoder = decoding_itf.decoder_factory(config['DECODER'], ocr_chars, device, allow_no_decoder=False, config_path=config_path)
+    # Keep the configured alphabet for legacy logits that have no per-line character metadata.
+    ctc_sections = {name: config[name] for name in config.sections()
+                    if (name == 'OCR' or re.match(r'OCR_\d+', name))
+                    and config[name].get('METHOD', 'pytorch_ocr') == 'pytorch_ocr' and 'OCR_JSON' in config[name]}
+    fallback = ctc_sections.get('OCR')
+    if fallback is None and len(ctc_sections) == 1:
+        fallback, = ctc_sections.values()
+    fallback_chars = (tuple(decoding_itf.get_ocr_charset(compose_path(fallback['OCR_JSON'], config_path)))
+                      if fallback is not None else None)
+    decoder = build_decoder(fallback_chars) if fallback_chars is not None else None
     confidence_threshold = config['DECODER'].getfloat('CONFIDENCE_THRESHOLD', fallback=math.inf)
     carry_h_over = config['DECODER'].getboolean('CARRY_H_OVER')
     categories = config_get_list(config['DECODER'], key='CATEGORIES', fallback=[])
     return PageDecoder(decoder, line_confidence_threshold=confidence_threshold, carry_h_over=carry_h_over,
-                       categories=categories)
+                       categories=categories, build_decoder=build_decoder, fallback_chars=fallback_chars)
 
 
 class MissingLogits(Exception):
@@ -101,8 +110,12 @@ def prepare_dense_logits(line):
 
 
 class PageDecoder:
-    def __init__(self, decoder, line_confidence_threshold=None, carry_h_over=False, categories=None):
+    def __init__(self, decoder, line_confidence_threshold=None, carry_h_over=False, categories=None, *,
+                 build_decoder=None, fallback_chars=None):
         self.decoder = decoder
+        self.build_decoder = build_decoder
+        self.fallback_chars = fallback_chars
+        self.decoders = {fallback_chars: decoder} if fallback_chars is not None else {}
         self.line_confidence_threshold = line_confidence_threshold
         self.lines_examined = 0
         self.lines_decoded = 0
@@ -124,7 +137,24 @@ class PageDecoder:
 
         return page_layout
 
+    def decoder_for_line(self, line):
+        if self.build_decoder is None:
+            return self.decoder
+
+        characters = self.fallback_chars if line.characters is None else tuple(line.characters[:-1])
+        if characters is None:
+            raise ValueError("CTC logits without character metadata need a configured OCR alphabet")
+        if len(characters) + 1 != line.logits.shape[1]:
+            raise ValueError("The CTC alphabet does not match the number of logit columns")
+        if characters not in self.decoders:
+            # The benchmark restores this cache to its initial value before each page.
+            self.decoders = {**self.decoders, characters: self.build_decoder(characters)}
+        return self.decoders[characters]
+
     def decode_line(self, line):
+        if line.has_transformer_logits:
+            return line.transcription
+
         self.lines_examined += 1
 
         logits = prepare_dense_logits(line)
@@ -134,16 +164,17 @@ class PageDecoder:
                 self.last_line = line.transcription
                 return line.transcription
 
+        decoder = self.decoder_for_line(line)
         t0 = time.time()
         if self.continue_lines:
             if not self.last_h and self.last_line:
-                self.last_h = self.decoder._lm.initial_h_from_line(self.last_line)
+                self.last_h = decoder._lm.initial_h_from_line(self.last_line)
 
-            hypotheses, last_h = self.decoder(logits, return_h=True, init_h=self.last_h)
-            last_h = self.decoder._lm.add_line_end(last_h)
+            hypotheses, last_h = decoder(logits, return_h=True, init_h=self.last_h)
+            last_h = decoder._lm.add_line_end(last_h)
             self.last_h = last_h
         else:
-            hypotheses = self.decoder(logits)
+            hypotheses = decoder(logits)
 
         self.seconds_decoding += time.time() - t0
         self.lines_decoded += 1
@@ -587,7 +618,7 @@ class PageOCR:
 
     @property
     def provides_ctc_logits(self):
-        return isinstance(self.ocr_engine, PytorchEngineLineOCR) or isinstance(self.ocr_engine, TransformerEngineLineOCR)
+        return isinstance(self.ocr_engine, PytorchEngineLineOCR)
 
     @staticmethod
     def update_line(line, new_line):
@@ -667,10 +698,11 @@ class PageParser(object):
 
     @property
     def provides_ctc_logits(self):
-        if not self.ocrs:
-            return False
-
         return any(ocr.provides_ctc_logits for ocr in self.ocrs.values())
+
+    @property
+    def provides_logits(self):
+        return bool(self.ocrs)
 
     def filter_confident_lines(self, page_layout):
         for region in page_layout.regions:

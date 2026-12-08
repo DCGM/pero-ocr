@@ -217,16 +217,19 @@ def test_skip_processed_when_everything_is_done(full_run):
 
 
 def test_ocr_on_input_page_xml(full_run, tmp_path):
-    """Layout from PAGE XML (-x), OCR only, with the transformer engine."""
+    """Layout from PAGE XML (-x), OCR only, with the transformer engine and logits export."""
     _, _, images, out, _ = full_run
     config = write_engine(str(tmp_path / 'engine'), transformer=True, layout=False)
-    result = run('-c', config, '-i', images, '-x', out['xml'], '--output-xml-path', str(tmp_path / 'xml'))
+    result = run('-c', config, '-i', images, '-x', out['xml'], '--output-xml-path', str(tmp_path / 'xml'),
+                 '--output-logit-path', str(tmp_path / 'logits'))
     assert result.returncode == 0, result.stderr
     for name, text in PAGES.items():
         source = PageLayout(file=os.path.join(out['xml'], name + '.xml'))
         layout = PageLayout(file=str(tmp_path / 'xml' / (name + '.xml')))
         assert [line.id for line in layout.lines_iterator()] == [line.id for line in source.lines_iterator()]
         assert [line.transcription for line in layout.lines_iterator()] == text
+        layout.load_logits(str(tmp_path / 'logits' / (name + '.logits')))
+        assert all(line.logits is not None and line.has_transformer_logits for line in layout.lines_iterator())
 
 
 def test_decoder_on_input_logits(full_run, tmp_path):
@@ -482,9 +485,6 @@ def test_redecoding_stored_logits_without_images(full_run, tmp_path):
         assert [line.transcription for line in layout.lines_iterator()] == text
 
 
-@pytest.mark.xfail(reason='PageOCR.provides_ctc_logits is true for the transformer engine, so parse_folder.py does '
-                          'not refuse ALTO export from transformer logits, whose word positions are wrong',
-                   strict=True)
 def test_transformer_engine_refuses_alto_without_ctc_logits(full_run, tmp_path):
     _, _, images, _, _ = full_run
     config = write_engine(str(tmp_path / 'engine'), transformer=True)

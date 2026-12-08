@@ -314,15 +314,11 @@ def test_crop_height_that_does_not_match_the_ocr_model(cpu, ctc_json):
         parser.process_page(image, layout)
 
 
-@pytest.mark.xfail(reason='page_decoder_factory decodes every line with the characters of [OCR] OCR_JSON instead of '
-                          'the characters of the OCR that read the line, so lines read by another OCR section with '
-                          'another alphabet are decoded into the wrong letters', strict=True)
 def test_decoder_uses_the_alphabet_of_the_ocr_that_read_the_line(cpu, ctc_json, tmp_path):
-    """[OCR] reads the text lines, [OCR_1], a model with another alphabet, the titles; a greedy decoder over both must
-    give back what each OCR read."""
+    """Numbered OCR sections read text and titles with different alphabets."""
     other_alphabet = tiny_models.write_ctc(str(tmp_path), characters=tiny_models.CHARACTERS[::-1])
     image, layout = written_page(('bad', 'text'), ('bad', 'title'))
-    ocrs = [('', ctc_json, 'pytorch_ocr', ['text']), ('_1', other_alphabet, 'pytorch_ocr', ['title'])]
+    ocrs = [('_1', ctc_json, 'pytorch_ocr', ['text']), ('_2', other_alphabet, 'pytorch_ocr', ['title'])]
     read = texts(pp.PageParser(ocr_only_config(*ocrs), device=cpu).process_page(image, layout))
     assert read[0] != read[1]  # the same picture, read in two alphabets
     decoder = '\n[DECODER]\nTYPE = GREEDY\nUSE_CPU = yes\nCATEGORIES = ["text", "title"]\n'
@@ -331,12 +327,21 @@ def test_decoder_uses_the_alphabet_of_the_ocr_that_read_the_line(cpu, ctc_json, 
     assert decoded == read
 
 
-@pytest.mark.xfail(reason='PageOCR.provides_ctc_logits is true for the transformer engine too, whose logits are per '
-                          'decoding step, not per CTC frame; parse_folder.py relies on it for the ALTO word positions '
-                          'and the logits export', strict=True)
 def test_transformer_only_engine_provides_no_ctc_logits(cpu, transformer_json):
     parser = pp.PageParser(ocr_only_config(('', transformer_json, 'pytorch_ocr-transformer', None)), device=cpu)
     assert not parser.provides_ctc_logits
+    assert parser.provides_logits
+
+
+def test_decoder_skips_transformer_lines_in_a_mixed_pipeline(cpu, ctc_json, transformer_json):
+    image, layout = written_page(('bad', 'text'), ('cab', 'title'))
+    ocrs = [('', transformer_json, 'pytorch_ocr-transformer', ['title']),
+            ('_1', ctc_json, 'pytorch_ocr', ['text'])]
+    decoder = '\n[DECODER]\nTYPE = GREEDY\nUSE_CPU = yes\nCATEGORIES = ["text", "title"]\n'
+    parser = pp.PageParser(ocr_only_config(*ocrs, decoder=decoder), device=cpu)
+    assert parser.provides_ctc_logits
+    assert texts(parser.process_page(image, layout)) == ['bad', 'cab']
+    assert parser.decoder.lines_decoded == 1
 
 
 def test_pages_in_a_row_come_out_as_if_processed_alone(parsenet_path, ctc_json, cpu, tmp_path):

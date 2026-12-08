@@ -1,5 +1,5 @@
 """The [DECODER] stage (page_decoder_factory and PageDecoder in pero_ocr.document_ocr.page_parser): the [DECODER]
-config section (plus [OCR] OCR_JSON for the character set) and a page whose lines carry OCR logits in, the lines
+config section and a page whose lines carry OCR logits in, the lines
 re-decoded. The stage picks the decoder by TYPE, loads the LM, and does what is the same for every decoder: which lines
 are decoded (CATEGORIES, CONFIDENCE_THRESHOLD), carrying the LM state over line ends (CARRY_H_OVER), failing lines,
 the summary. The decoders and the language model themselves are tested in test/engines/test_decoders.py and
@@ -73,21 +73,30 @@ def test_beam_search_with_lm_relative_to_the_config(ctc_json, lm_path):
     assert texts(decoder.process_page(page_with_lines(AMBIGUOUS_AFTER_A))) == ['ab']
 
 
-def test_characters_come_from_the_ocr_json(tmp_path):
-    """The decoder takes the OCR model's characters from [OCR] OCR_JSON: the same logits columns mean other letters
-    for a model with another alphabet."""
+def test_legacy_logits_take_characters_from_the_ocr_json(tmp_path):
+    """Without line metadata, the configured alphabet supplies the mapping of columns to characters."""
     reversed_json = tiny_models.write_ctc(str(tmp_path), characters=CHARS[::-1])
     decoder = make(reversed_json, TYPE='GREEDY')
-    assert texts(decoder.process_page(page_with_lines(AMBIGUOUS_AFTER_A))) == [CHARS[::-1][CHARS.index('a')] +
-                                                                              CHARS[::-1][CHARS.index('c')]]
+    page = page_with_lines(AMBIGUOUS_AFTER_A)
+    page.regions[0].lines[0].characters = None
+    assert texts(decoder.process_page(page)) == [CHARS[::-1][CHARS.index('a')] + CHARS[::-1][CHARS.index('c')]]
 
 
-@pytest.mark.xfail(reason="page_decoder_factory reads the character set from config['OCR'], so a config with numbered "
-                          "OCR sections fails with KeyError: 'OCR'", raises=KeyError, strict=True)
 def test_character_set_from_a_numbered_ocr_section(ctc_json):
     decoder = page_decoder_factory(sections(OCR_1={'OCR_JSON': ctc_json}, DECODER={'USE_CPU': 'yes', 'TYPE': 'GREEDY'}),
                                    CPU)
-    assert texts(decoder.process_page(page_with_lines(AMBIGUOUS_AFTER_A))) == ['ac']
+    page = page_with_lines(AMBIGUOUS_AFTER_A)
+    page.regions[0].lines[0].characters = None
+    assert texts(decoder.process_page(page)) == ['ac']
+
+
+def test_lm_decodes_distinct_alphabets_without_an_ocr_section(lm_path):
+    decoder = page_decoder_factory(sections(DECODER={'USE_CPU': 'yes', 'LM': lm_path, **LM_DECODER}), CPU)
+    alphabets = [CHARS[::-1], ['c', 'a', 'b']]
+    page = page_with_lines(*(AMBIGUOUS_AFTER_A[:, [CHARS.index(c) for c in chars] + [-1]] for chars in alphabets))
+    for line, chars in zip(page.lines_iterator(), alphabets):
+        line.characters = chars + [BLANK_SYMBOL]
+    assert texts(decoder.process_page(page)) == ['ab', 'ab']
 
 
 def test_unknown_type(ctc_json):

@@ -265,11 +265,11 @@ def main():
     output_render_order = get_value_or_none(config, 'PARSE_FOLDER', 'OUTPUT_RENDER_ORDER', True)
 
     if not page_parser.provides_ctc_logits and not input_logit_path and output_alto_path:
-        logging.error(f'Cannot create ALTO with current PageParser (transformer outputs are incompatible)')
+        logging.error('ALTO export requires CTC OCR or input logits for word alignment')
         sys.exit(2)
 
-    if not page_parser.provides_ctc_logits and output_logit_path:
-        logging.error(f'Cannot store logits with current PageParser (transformer outputs are incompatible)')
+    if not page_parser.provides_logits and output_logit_path:
+        logging.error('Logits export requires an OCR stage')
         sys.exit(2)
 
     if output_render_path is not None:
