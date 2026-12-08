@@ -976,26 +976,25 @@ class PageLayout(object):
         Generates logits as dictionary of sparse matrices
         :return: logit dictionary
         """
-        logits = []
-        characters = []
-        logit_coords = []
-        for region in self.regions:
-            for line in region.lines:
-                if missing_line_logits_ok and \
-                        (line.logits is None or line.characters is None or line.logit_coords is None):
-                    continue
-                if line.logits is None:
-                    raise Exception(f'Missing logits for line {line.id}.')
-                if line.characters is None:
-                    raise Exception(f'Missing logits mapping to characters for line {line.id}.')
-                if line.logit_coords is None:
-                    raise Exception(f'Missing logits coords for line {line.id}.')
-            logits += [(line.id, line.logits) for line in region.lines]
-            characters += [(line.id, line.characters) for line in region.lines]
-            logit_coords += [(line.id, line.logit_coords) for line in region.lines]
-        logits_dict = dict(logits)
-        logits_dict['line_characters'] = dict(characters)
-        logits_dict['logit_coords'] = dict(logit_coords)
+        logits_dict = {}
+        characters = {}
+        logit_coords = {}
+        for line in self.lines_iterator():
+            if missing_line_logits_ok and (
+                line.logits is None or line.characters is None or line.logit_coords is None
+            ):
+                continue
+            if line.logits is None:
+                raise Exception(f'Missing logits for line {line.id}.')
+            if line.characters is None:
+                raise Exception(f'Missing logits mapping to characters for line {line.id}.')
+            if line.logit_coords is None:
+                raise Exception(f'Missing logits coords for line {line.id}.')
+            logits_dict[line.id] = line.logits
+            characters[line.id] = line.characters
+            logit_coords[line.id] = line.logit_coords
+        logits_dict['line_characters'] = characters
+        logits_dict['logit_coords'] = logit_coords
         return logits_dict
 
     def save_logits(self, file_name: str, missing_line_logits_ok=False):

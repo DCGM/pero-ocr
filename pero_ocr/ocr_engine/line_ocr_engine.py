@@ -193,8 +193,11 @@ def merge_transcriptions_and_logits(transcription_parts, logits_parts):
 
     for transcription, logits in zip(transcription_parts[1:], logits_parts_shrinked[1:]):
         overlap = find_best_overlap(result_transcription, transcription)
-        result_transcription = result_transcription[:-overlap // 2] + transcription[overlap // 2:]
-        result_logits = np.concatenate([result_logits[:-overlap // 2], logits[overlap // 2:]], axis=0)
+        left_trim = (overlap + 1) // 2
+        left_end = -left_trim if left_trim else None
+        right_start = overlap // 2
+        result_transcription = result_transcription[:left_end] + transcription[right_start:]
+        result_logits = np.concatenate([result_logits[:left_end], logits[right_start:]], axis=0)
 
     return result_transcription, result_logits
 

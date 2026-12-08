@@ -24,8 +24,9 @@ def test_logits_file_structure(layout, tmp_path):
     raw = path.read_bytes()
     assert raw[:2] == b'\x80\x04', 'logits are pickled with protocol 4'
     data = pickle.loads(raw)
-    line_ids = [line.id for line in layout.lines_iterator()]
+    line_ids = {line.id for line in layout.lines_iterator() if line.logits is not None}
     assert set(data) == set(line_ids) | META_KEYS
+    assert set(data['line_characters']) == set(data['logit_coords']) == line_ids
     for line in layout.lines_iterator():
         if line.logits is None:
             continue
@@ -40,11 +41,14 @@ def test_missing_logits_raise(layout, tmp_path):
         layout.save_logits(str(tmp_path / 'page.logits'))
 
 
-@pytest.mark.xfail(reason='_gen_logits "continue"s an inner loop, so lines without logits are stored as None '
-                          'instead of being left out', strict=True)
-def test_missing_logits_ok_leaves_lines_out(layout):
+@pytest.mark.parametrize('missing_field', ['logits', 'characters', 'logit_coords'])
+def test_missing_logits_ok_leaves_lines_out(layout, missing_field):
+    line = layout.regions[0].lines[0]
+    setattr(line, missing_field, None)
     data = pickle.loads(layout.save_logits_bytes(missing_line_logits_ok=True))
-    assert 'r001-l003' not in data
+    assert line.id not in data
+    assert line.id not in data['line_characters']
+    assert line.id not in data['logit_coords']
 
 
 def test_bytes_round_trip(layout):

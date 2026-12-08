@@ -109,7 +109,8 @@ do the same:
   lost (#141).
 - Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle (#141).
   Lines wider than `max_line_width` (json) are split into parts of that width, overlapping by a quarter of it, the
-  parts are read separately and their texts are joined where they overlap best.
+  parts are read separately and their texts are joined where they overlap best. If no text overlap is found,
+  both parts are kept in full along with their corresponding logit rows.
 
 A model that reads a line differently depending on the black margin on its right reads it differently depending on the
 other lines of the page. Train with a black margin of varying width on the right (and 32 px on the left), so the
