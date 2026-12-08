@@ -983,6 +983,9 @@ class PageLayout(object):
             if missing_line_logits_ok and (
                 line.logits is None or line.characters is None or line.logit_coords is None
             ):
+                logits_dict[line.id] = None
+                characters[line.id] = None
+                logit_coords[line.id] = None
                 continue
             if line.logits is None:
                 raise Exception(f'Missing logits for line {line.id}.')

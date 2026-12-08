@@ -139,8 +139,8 @@ A `.logits` file is a Python pickle of a dictionary:
 - **Loading** fills the logits of the lines of the page that the file has; other lines are left without. Files from
   older versions without `line_characters` or `logit_coords` load too.
 - **Saving** requires logits, characters and logit coordinates for every line by default.
-  `save_logits()` and `save_logits_bytes()` accept `missing_line_logits_ok=True` to omit incomplete lines from
-  the dictionary and both metadata maps.
+  With `missing_line_logits_ok=True`, `save_logits()` and `save_logits_bytes()` keep incomplete line IDs and
+  store `None` for their logits, characters and logit coordinates.
 - **A pickle depends on the numpy and scipy that wrote it**: logits written under numpy 2 or scipy 1.8 and later
   cannot be loaded under older versions (`docs/dependencies.md`, "Changes that are not about results").
 - Load logits only from sources you trust: unpickling can run code.
