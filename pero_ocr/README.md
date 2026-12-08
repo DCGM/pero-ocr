@@ -1,9 +1,7 @@
 # Configuration reference
 
-Every option pero-ocr reads from an engine's `config.ini` and from an OCR model's json, with its default: first what
-is needed to process pages with an engine that is already set up, then the sections that make up the engine. What the
-stages and engines do and how they fit together is in `docs/architecture.md`; this file is the list to look things up
-in.
+Find the options for `config.ini` and the OCR model's JSON here. Each engine's README documents its own
+parameters. For how the stages fit together, see the [architecture guide](../docs/architecture.md).
 
 ## Processing pages: `parse-folder` and `[PARSE_FOLDER]`
 
@@ -100,89 +98,7 @@ section.
 
 ## `[LAYOUT_PARSER]`
 
-`METHOD` (required) chooses the engine; the other options depend on it.
-
-### `METHOD = LAYOUT_CNN`
-
-Regions and lines from ParseNet (`pero_ocr/layout_engines/cnn_layout_engine.py`).
-
-| option | default | meaning |
-|---|---|---|
-| `MODEL_PATH` | required | the ParseNet TorchScript model |
-| `DOWNSAMPLE` | required | the factor the page is scaled down by before the network |
-| `ADAPTIVE_DOWNSAMPLE` | `yes` | measure the text height on the first pass and run again at a downsample that suits it; the downsample found is kept for the next page (#96) |
-| `MAX_MEGAPIXELS` | required | the page is scaled down further if the network input would be larger |
-| `DETECTION_THRESHOLD` | required | the value of the baseline map (after subtracting line ends) above which a pixel counts as a baseline; also used by `ADJUST_BASELINES` |
-| `DETECT_REGIONS` | `no` | replace the page's regions by detected ones |
-| `DETECT_LINES` | `no` | replace the lines of the regions by detected ones |
-| `MULTI_ORIENTATION` | `no` | also detect on the page rotated by 90 and 270 degrees |
-| `MERGE_LINES` | `no` | merge lines of a region that continue each other |
-| `DETECT_STRAIGHT_LINES_IN_REGIONS` | `no` | replace the lines of each region by straight lines detected in it |
-| `ADJUST_HEIGHTS` | `no` | recompute every line's heights from the network's height maps |
-| `ADJUST_BASELINES` | `no` | refine every baseline on the network's maps |
-| `CATEGORIES` | all | the lines `ADJUST_HEIGHTS` and `ADJUST_BASELINES` apply to |
-| `LINE_END_WEIGHT` | `1.0` | how much the line-end map is subtracted from the baseline map, which splits lines that touch end to end |
-| `VERTICAL_LINE_CONNECTION_RANGE` | `5` | baseline pixels this close vertically (in map pixels) are joined into one line |
-| `SMOOTH_LINE_PREDICTIONS` | `yes` | smooth the baseline map (3×3 mean) before lines are traced |
-| `PARAGRAPH_LINE_THRESHOLD` | `0.3` | neighbouring lines whose penalty (distance, region separators between them) is below this value fall into one region |
-| `USE_CPU` | `no` | |
-
-### `METHOD = LAYOUT_YOLO`
-
-Regions as boxes from a YOLO detector (ultralytics, which has to be installed).
-
-| option | default | meaning |
-|---|---|---|
-| `MODEL_PATH` | required | the YOLO model |
-| `DETECTION_THRESHOLD` | required | the detection confidence boxes must reach |
-| `IMAGE_SIZE` | the model's | the input size: an integer, or a list `[height, width]` |
-| `CATEGORIES` | all | the classes kept as regions |
-| `LINE_CATEGORIES` | none | the classes whose box also becomes one line of its region |
-| `USE_CPU` | `no` | |
-
-The page's text regions keep their IDs, including IDs from imported PAGE XML. The detected regions replace the other
-regions and receive IDs starting after the largest `r<number>` prefix among the retained text regions, or at `r000` if
-none has that prefix.
-
-### `METHOD = REGION_SORTER_SMART`, `REGION_SORTER_NAIVE`, `REGION_SORTER_TRANSFORMER`
-
-Put the regions in reading order.
-
-| method | option | default | meaning |
-|---|---|---|---|
-| `REGION_SORTER_SMART` | `CATEGORIES` | all | the regions to order; the others are left as they are |
-| | `FakeIntersectionParameter` | `0.1` | an overlap counts only when it exceeds this fraction of both regions' widths (for columns) or heights (for rows) |
-| `REGION_SORTER_NAIVE` | `CATEGORIES` | all | as above |
-| | `ImageWidthDenominator` | `10` | cluster regions by their left edges with a distance threshold of page width / this value |
-| `REGION_SORTER_TRANSFORMER` | `MODEL_PATH` | required | the reading-order TorchScript model |
-| | `MAX_BBOX_COUNT` | required | how many regions the model sees; the others follow in their order |
-| | `IMAGE_WIDTH`, `IMAGE_HEIGHT` | required | the size of the page image given to the model |
-| | `USE_CPU` | `no` | only the exact value `yes` counts |
-
-### `METHOD = LINE_POSTPROCESSING`
-
-| option | default | meaning |
-|---|---|---|
-| `STRETCH_LINES` | required | extend each baseline at both ends by this many pixels (`0`: not at all), or `max`: to the region border in the baseline's fitted direction |
-| `RESAMPLE_LINES` | `no` | resample the baselines to evenly spaced points |
-| `HEIGHTS_FROM_REGIONS` | `no` | keep one line per nonempty region and take its heights from the region |
-
-### `METHOD = LAYOUT_POSTPROCESSING`
-
-| option | default | meaning |
-|---|---|---|
-| `RETRACE_REGIONS` | `no` | redraw each region's polygon around its lines and keep the polygon of a region without lines |
-
-### Other methods
-
-| method | options |
-|---|---|
-| `REGION_WHOLE_PAGE` | none: one region covering the page |
-| `REGION_SIMPLE_THRESHOLD` | none |
-| `LINES_SIMPLE_THRESHOLD` | `ADAPTIVE_THRESHOLD`, `BLOCK_SIZE`, `MINIMUM_LENGTH` (in effect a minimum region width: every line spans its region), `IGNORED_BORDER_PIXELS`, no defaults |
-| `LINE_FILTER` | `FILTER_DIRECTIONS` (with `MODEL_PATH`), `FILTER_INCOMPLETE_PAGES`, `FILTER_PAGES_WITH_SHORT_LINES` (with `LENGTH_THRESHOLD`), `CATEGORIES`, `USE_CPU`; a filter left out is off |
-
-The last three are older engines (#101, #102).
+See the [layout engine reference](layout_engines/README.md) for each `METHOD` and its options.
 
 ## `[LINE_CROPPER]`
 
@@ -197,17 +113,7 @@ A line that cannot be cropped gets a black crop and a warning.
 
 ## `[OCR]`
 
-| option | default | meaning |
-|---|---|---|
-| `OCR_JSON` | required | the OCR model's json (below) |
-| `METHOD` | `pytorch_ocr` | `pytorch_ocr` for a CTC model or `pytorch_ocr-transformer` for a transformer model. Other values raise a configuration error. |
-| `CATEGORIES` | all | the lines to read |
-| `SUBSTITUTE_OUTPUT` | `yes` | apply the model's `output_substitution_table` to the text |
-| `SUBSTITUTE_OUTPUT_ATOMIC` | `yes` | if a line cannot be substituted, keep the text of all lines unsubstituted (`no`: only that line's) |
-| `UPDATE_TRANSCRIPTION_BY_CONFIDENCE` | `no` | replace a line's text only if the new one is more confident; for running several OCR sections on the same lines |
-| `BEAM_SIZE` | `1` | transformer only: beam search width |
-| `BEAM_MERGING` | `best` | transformer only: how the beams are merged, `best` or `cn` (a confusion network) |
-| `USE_CPU` | `no` | |
+See the [OCR engine reference](ocr_engine/README.md) for CTC and transformer methods and shared settings.
 
 ### The OCR model's json
 
@@ -226,17 +132,4 @@ A line that cannot be cropped gets a black crop and a warning.
 
 ## `[DECODER]`
 
-| option | default | meaning |
-|---|---|---|
-| `TYPE` | required | `GREEDY` or `FAST-LOG-RAW` (CTC prefix beam search) |
-| `BEAM_SIZE` | required for `FAST-LOG-RAW` | beam width |
-| `LM_SCALE` | required for `FAST-LOG-RAW` | weight of the language model |
-| `LM` | none | `FAST-LOG-RAW`: the language model (brnolm, TorchScript) |
-| `INSERTION_BONUS` | `0.0` | `FAST-LOG-RAW`: bonus per character, against too short outputs |
-| `CONFIDENCE_THRESHOLD` | decode every line | decode only the lines whose least likely character is not above this probability; the others keep the OCR text |
-| `CARRY_H_OVER` | `no` | start each line's language model state from the line before (across pages too, #96) |
-| `CATEGORIES` | all | the lines to decode |
-| `USE_CPU` | `no` | |
-
-The decoder takes the characters from `[OCR] OCR_JSON` (so a configuration with numbered OCR sections cannot use it,
-#96) and needs CTC logits.
+See the [decoder reference](decoding/README.md) for each `TYPE` and its options.

@@ -134,20 +134,9 @@ decoder works on the logits only: `process_page(page_layout)`).
 
 ### Layout: `[LAYOUT_PARSER]`
 
-`METHOD` chooses the engine (`layout_parser_factory`); several sections run in a row. The engines are in
-`pero_ocr/layout_engines/`. See the [layout engine README](../pero_ocr/layout_engines/README.md) for engine-specific
-usage and limitations.
-
-| `METHOD` | what it does |
-|---|---|
-| `LAYOUT_CNN` | the main layout engine: a fully convolutional network (ParseNet) predicts maps of baselines, text heights and region borders; the engine turns them into lines and regions. Options: what to detect (`DETECT_REGIONS`, `DETECT_LINES`), resolution (`DOWNSAMPLE`, `ADAPTIVE_DOWNSAMPLE`, `MAX_MEGAPIXELS`), and refinements (`MERGE_LINES`, `ADJUST_HEIGHTS`, `ADJUST_BASELINES`, `MULTI_ORIENTATION`, ...) |
-| `LAYOUT_YOLO` | regions as boxes from a YOLO detector (ultralytics), typically non-text classes; `LINE_CATEGORIES` makes one line of a box |
-| `REGION_SORTER_SMART`, `REGION_SORTER_NAIVE`, `REGION_SORTER_TRANSFORMER` | put the regions in reading order: by their geometry (columns, rows), or with a transformer network |
-| `LINE_POSTPROCESSING` | adjusts the lines in their regions: stretches them to the region border, resamples them, takes heights from the region |
-| `LAYOUT_POSTPROCESSING` | adjusts the regions: retraces them around their lines |
-| `REGION_WHOLE_PAGE` | one region covering the whole page |
-| `REGION_SIMPLE_THRESHOLD`, `LINES_SIMPLE_THRESHOLD` | model-free regions and lines from thresholding the page: one region around each blob of text, straight lines across a region at the bottom of each band of ink; older engines, kept as they are (#101) |
-| `LINE_FILTER` | removes probably wrong lines after line detection: against the text direction an OrientationNet predicts, slivers of the neighbouring page at the page edges, all lines of a page whose longest line is short (#102) |
+`METHOD` chooses the engine (`layout_parser_factory`). Several layout sections can run in sequence to detect or
+refine regions and lines, filter lines, and sort regions before cropping. See the
+[layout engine reference](../pero_ocr/layout_engines/README.md) for the available methods and their parameters.
 
 ### Line cropper: `[LINE_CROPPER]`
 
@@ -159,32 +148,16 @@ settings belong to the OCR model, and a change of the crops changes what the mod
 
 ### OCR: `[OCR]`
 
-`PageOCR` reads the OCR model's json (`OCR_JSON`): the TorchScript checkpoint, the crop height the network expects, its
-characters, and optional settings (an embedding of the writing style, an output substitution table). It builds one of
-two engines (`pero_ocr/ocr_engine/`):
-
-- **CTC** (`PytorchEngineLineOCR`, the default): the network outputs, for every position along the line, the
-  logits of every character plus a blank; the text is their best path. These logits are tied to positions in the line
-  image, which is what ALTO word positions and the language model need.
-- **Transformer** (`METHOD = pytorch_ocr-transformer`, `TransformerEngineLineOCR`): an encoder-decoder that writes the
-  text character by character; long lines are read in overlapping parts and joined. Its logits belong to the decoding
-  steps, not to positions in the image.
-
-Both share `BaseEngineLineOCR` (`line_ocr_engine.py`), which pads and batches the crops by length, calls the network
-and keeps the logits sparse (values with negligible probability are dropped). Line confidences are computed from the
-logits (`pero_ocr/core/confidence_estimation.py`).
+`PageOCR` builds an engine from `METHOD` and the model description in `OCR_JSON`. CTC and transformer OCR share
+`BaseEngineLineOCR`, which pads and batches the line crops, calls the network and stores sparse logits. The OCR stage
+adds text and computes line confidence from the logits. See the
+[OCR engine reference](../pero_ocr/ocr_engine/README.md) for each engine's settings and output.
 
 ### Decoder: `[DECODER]`
 
-`PageDecoder` (`page_parser.py`, decoders in `pero_ocr/decoding/`) decodes the logits of the lines again:
-
-- `TYPE = GREEDY`: the best character at every position (what the OCR already gives);
-- `TYPE = FAST-LOG-RAW`: a CTC prefix beam search (`BEAM_SIZE`), optionally with a character language model (`LM`,
-  a TorchScript brnolm model). The beam search and final choice both weight the language model score by `LM_SCALE`.
-
-`CONFIDENCE_THRESHOLD` decodes only the lines the OCR was unsure about; `CARRY_H_OVER` starts each line's language
-model state from the line before. The decoder takes the characters from `[OCR] OCR_JSON`; it needs CTC logits, and since
-it reads only the logits it can run on logits stored earlier, without the image.
+`PageDecoder` runs after OCR and can replace a line's transcription from its CTC logits. It can also run on loaded
+logits with OCR disabled. See the [decoder reference](../pero_ocr/decoding/README.md) for greedy decoding,
+beam search and language model settings.
 
 ## Output formats
 
@@ -249,8 +222,8 @@ interfaces in a few lines; they are the smallest working examples.
 
 Every extension follows the rules in `docs/CONTRIBUTING.md`; above all, a new engine gets engine tests and a
 consistency check, its outputs must not depend on the pages processed before it, and the documents that describe what
-it changes are updated with it: a new option in `pero_ocr/README.md`, a new engine or network here, a new format in
-`docs/input-and-output.md`.
+it changes are updated with it. Document an engine and its options in the package README, its role or network
+interface here, and a new format in `docs/input-and-output.md`.
 
 ### A new model for an existing engine
 
