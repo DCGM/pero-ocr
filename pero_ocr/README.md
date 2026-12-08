@@ -148,12 +148,6 @@ none has that prefix.
 
 Put the regions in reading order.
 
-`REGION_SORTER_SMART` needs line baselines to compensate for page tilt. It estimates the angle from the region with
-the most lines among the regions being sorted and needs at least two baselines with two or more points in that region.
-Without enough baselines, it sorts using bounding boxes in the original image coordinates. The reading order can
-then be wrong on tilted pages. For tilt correction, run Smart sorting after line detection or load PAGE XML that
-already contains baselines.
-
 | method | option | default | meaning |
 |---|---|---|---|
 | `REGION_SORTER_SMART` | `CATEGORIES` | all | the regions to order; the others are left as they are |

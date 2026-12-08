@@ -135,7 +135,8 @@ decoder works on the logits only: `process_page(page_layout)`).
 ### Layout: `[LAYOUT_PARSER]`
 
 `METHOD` chooses the engine (`layout_parser_factory`); several sections run in a row. The engines are in
-`pero_ocr/layout_engines/`.
+`pero_ocr/layout_engines/`. See the [layout engine README](../pero_ocr/layout_engines/README.md) for engine-specific
+usage and limitations.
 
 | `METHOD` | what it does |
 |---|---|
