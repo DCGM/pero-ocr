@@ -3,10 +3,11 @@
 
 ## Tests
 
-<!-- Required (docs/CONTRIBUTING.md, "Tests"): the result of the test suite on the last commit, and any other check
-     the change needed (a script run by hand, a fresh install, ...). -->
+<!-- See docs/CONTRIBUTING.md, "Tests". For a documentation-only PR, write "Documentation only" here.
+     After a documentation-only follow-up, keep the results and the SHA of the tested commit.
+     Include any other check the change needed, such as a fresh install. -->
 
-- commit:
+- tested commit:
 - test suite: lock (Python 3.x): … passed, … xfailed
 
 ### GPU tier

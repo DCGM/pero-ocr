@@ -33,9 +33,8 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 
 - **Work happens on `develop`.** Branch from it (`git clone -b develop git@github.com:DCGM/pero-ocr.git`) and open the
   pull request into it. Never into `main`: it holds the releases, which the maintainers make.
-- **The description says what the change does and why, and ends with a `Tests` section**: the result of the test
-  suite on the last commit ("Tests", below). GitHub fills in the template (`.github/pull_request_template.md`) when the
-  pull request is opened.
+- **The description says what the change does and why, and ends with a `Tests` section** (see "Tests" below).
+  GitHub fills in the template (`.github/pull_request_template.md`) when the pull request is opened.
 - **Before merging a change that can influence the benchmark's records, a maintainer runs the GPU tier** on its last
   commit: the benchmark with real models on real pages, which are not public, compared with the latest release
   (`docs/testing.md`, "The GPU tier"). The maintainer adds its result to the `Tests` section; you need to do nothing
@@ -61,13 +60,16 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 
 ## Tests
 
-- **Every change keeps `pytest` green**, in the basis environment (`requirements/lock.txt`). A test that fails because
-  of a deliberate change is updated in the same change, never deleted or loosened to make it pass.
-- **A pull request reports its tests in a `Tests` section**, the last of its description: the commit, the test
-  suite's result on it (the environment, the lock and its Python or which other, and pytest's last line: passed,
-  xfailed, nothing failed), and any other check the change needed (a script run by hand, a fresh install). The GPU
-  tier, when it is run, is the subsection `GPU tier` ("For maintainers"). An issue that reports tests (a release, a
-  verification) ends with the same section.
+- **Run `pytest` in the basis environment (`requirements/lock.txt`) after changes that can affect the suite.**
+  A test that fails because of a deliberate change is updated in the same change, never deleted or loosened to make
+  it pass.
+- **Documentation-only changes do not require a `pytest` run.** For a documentation-only pull request, say so in
+  `Tests`. For a documentation-only follow-up on a tested pull request, keep the existing results and identify the
+  commit they were run on.
+- **A pull request reports its checks in a `Tests` section** at the end of its description. For a test run, give the
+  tested commit, the environment (including the lock and Python version when using the basis), and pytest's last
+  line. Include any other checks the change needed, such as a script run by hand or a fresh install. The GPU tier
+  goes under `GPU tier` ("For maintainers"). An issue that reports tests ends with the same section.
 - **A test goes into the tier of what it tests**, and every test file starts with a docstring saying what it covers.
   The tiers and how to choose one are in `docs/testing.md`, "The tiers follow the call stack".
 - **Every new engine gets engine tests and a consistency check**, unless it cannot have a meaningful check: its model
@@ -231,12 +233,12 @@ are and how a benchmark is run; this section says when.
 
 ### Merging into `develop`
 
-- **Fast-forward when you can** (recommended): rebase the pull request onto `develop`'s current tip, run the tests
-  and the GPU tier on that commit, and move `develop` to it:
+- **Fast-forward when you can** (recommended): rebase the pull request onto `develop`'s current tip, complete the
+  required checks, and move `develop` to that commit:
 
       git push origin <commit>:develop
 
-  The tested commit is then `develop`'s tip. GitHub marks the pull request as merged by itself. A maintainer can
+  That commit becomes `develop`'s tip. GitHub marks the pull request as merged by itself. A maintainer can
   rebase a contributor's branch when the pull request allows maintainer edits.
 - **Otherwise a merge commit**, for a pull request that cannot be fast-forwarded: an old branch whose author cannot
   update it, a rebase that would rewrite work others build on. It is made locally and pushed (GitHub's merge button
