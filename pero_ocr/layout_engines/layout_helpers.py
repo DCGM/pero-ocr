@@ -1,3 +1,4 @@
+import logging
 import math
 import random
 import warnings
@@ -13,6 +14,9 @@ import shapely.geometry as sg
 from shapely.ops import unary_union, polygonize
 
 from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
+
+
+logger = logging.getLogger(__name__)
 
 
 def check_line_position(baseline, page_size, margin=20, min_ratio=0.125):
@@ -92,7 +96,7 @@ def retrace_region(region):
     elif new_polygon.geom_type == 'Polygon':
         new_polygon = new_polygon.simplify(5)
     else:
-        print('WARNING: polygon coordinates discarded during retrace.')
+        logger.warning("Polygon coordinates discarded during retrace of region %s.", region.id)
 
     region.polygon = np.array(new_polygon.exterior.coords)
 

@@ -6,6 +6,7 @@ Which engine a config section builds and what the stage around it does are teste
 with its own options in test/engines."""
 import configparser
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -199,11 +200,32 @@ def test_sections_run_in_order(parsenet_path, cpu):
     assert len(list(parser.process_page(PAGE, new_page()).lines_iterator())) == 3
 
 
-@pytest.mark.xfail(reason='PageParser.process_page sorts sections by their string keys, so LAYOUT_PARSER_10 runs '
-                          'before LAYOUT_PARSER_2 (likewise LINE_CROPPER_<n> and OCR_<n>)', strict=True)
 def test_sections_run_in_numeric_order(parsenet_path, cpu):
     parser = pp.PageParser(ordered_layout_config(parsenet_path, 2, 10), device=cpu)
     assert len(list(parser.process_page(PAGE, new_page()).lines_iterator())) == 3
+
+
+def test_cropper_and_ocr_pairs_run_in_numeric_order(cpu, monkeypatch, caplog):
+    calls = []
+
+    def factory(config, **kwargs):
+        def process_page(image, layout):
+            calls.append(config.name)
+            return layout
+
+        return SimpleNamespace(process_page=process_page)
+
+    monkeypatch.setattr(pp, 'line_cropper_factory', factory)
+    monkeypatch.setattr(pp, 'ocr_factory', factory)
+    config = make_config('[PAGE_PARSER]\nRUN_LINE_CROPPER = yes\nRUN_OCR = yes\n')
+    config.read_dict({name: {} for name in (
+        'OCR_10', 'LINE_CROPPER_10', 'OCR_2', 'LINE_CROPPER_2', 'OCR', 'LINE_CROPPER', 'OCR_3', 'OCR_0_1',
+    )})
+    pp.PageParser(config, device=cpu).process_page(PAGE, new_page())
+    assert calls == [
+        'LINE_CROPPER', 'OCR', 'LINE_CROPPER_2', 'OCR_2', 'OCR_3', 'LINE_CROPPER_10', 'OCR_10', 'OCR_0_1',
+    ]
+    assert 'section name OCR_0_1 does not follow naming convention' in caplog.text
 
 
 def test_relative_paths_resolve_against_config_path(tmp_path, cpu):

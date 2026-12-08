@@ -455,7 +455,7 @@ class LinePostprocessor(object):
 
     def process_page(self, img, page_layout: PageLayout):
         if not page_layout.regions:
-            print(f"Warning: Skipping line post processing for page {page_layout.id}. No text region present.")
+            logger.warning("Skipping line postprocessing for page %s. No text region present.", page_layout.id)
             return page_layout
 
         for region in page_layout.regions:
@@ -470,7 +470,7 @@ class LayoutPostprocessor(object):
 
     def process_page(self, img, page_layout: PageLayout):
         if not page_layout.regions:
-            print(f"Warning: Skipping layout post processing for page {page_layout.id}. No text region present.")
+            logger.warning("Skipping layout postprocessing for page %s. No text region present.", page_layout.id)
             return page_layout
 
         if self.retrace_regions:
@@ -494,11 +494,10 @@ class LineCropper(object):
             try:
                 line.crop = self.crop_engine.crop(
                     img, line.baseline, line.heights)
-            except ValueError:
+            except ValueError as exc:
                 line.crop = np.zeros(
                     (self.crop_engine.line_height, self.crop_engine.line_height, 3))
-                print(f"WARNING: Failed to crop line {line.id} in page {page_layout.id}. "
-                      f"Probably contain vertical line. Contanct Olda Kodym to fix this bug!")
+                logger.warning("Failed to crop line %s in page %s: %s", line.id, page_layout.id, exc)
         return page_layout
 
     def crop_lines(self, img, lines: list):
@@ -506,11 +505,10 @@ class LineCropper(object):
             try:
                 line.crop = self.crop_engine.crop(
                     img, line.baseline, line.heights)
-            except ValueError:
+            except ValueError as exc:
                 line.crop = np.zeros(
                     (self.crop_engine.line_height, self.crop_engine.line_height, 3))
-                print(f"WARNING: Failed to crop line {line.id}. Probably contain vertical line. "
-                      f"Contanct Olda Kodym to fix this bug!")
+                logger.warning("Failed to crop line %s: %s", line.id, exc)
 
 
 class PageOCR:
@@ -621,6 +619,16 @@ def get_default_device():
     return resolve_device(DeviceChoice.AUTO)
 
 
+def _section_order(section_id):
+    if section_id == '-1' or section_id.isdecimal():
+        try:
+            return int(section_id), section_id
+        except ValueError:
+            pass
+    # Legacy sections with nonnumeric suffixes still run, after numbered sections.
+    return math.inf, section_id
+
+
 class PageParser(object):
     def __init__(self, config, device=None, config_path='', ):
         if not config.sections():
@@ -672,11 +680,11 @@ class PageParser(object):
 
     def process_page(self, image, page_layout):
         if self.run_layout_parser:
-            for _, layout_parser in sorted(self.layout_parsers.items()):
-                page_layout = layout_parser.process_page(image, page_layout)
+            for key in sorted(self.layout_parsers, key=_section_order):
+                page_layout = self.layout_parsers[key].process_page(image, page_layout)
 
         merged_keys = set(self.line_croppers.keys()) | set(self.ocrs.keys())
-        for key in sorted(merged_keys):
+        for key in sorted(merged_keys, key=_section_order):
             if self.run_line_cropper and key in self.line_croppers:
                 page_layout = self.line_croppers[key].process_page(image, page_layout)
             if self.run_ocr and key in self.ocrs:
@@ -700,7 +708,7 @@ class PageParser(object):
         """Return dict of sections.
 
         Naming convention: section_name_[0-9]+.
-            Also accepts other names, but logges warning.
+            Also accepts other names, but logs a warning.
             e.g. for OCR section: OCR, OCR_0, OCR_42_asdf, OCR_99_last_one..."""
         sections = {}
         if section_name in config.sections():
@@ -712,9 +720,7 @@ class PageParser(object):
 
         for config_section in section_names:
             section_id = config_section.replace(section_name + '_', '')
-            try:
-                int(section_id)
-            except ValueError:
+            if _section_order(section_id)[0] == math.inf:
                 logger.warning(
                     f'Warning: section name {config_section} does not follow naming convention. '
                     f'Use only {section_name}_[0-9]+.')

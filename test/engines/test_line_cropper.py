@@ -209,9 +209,9 @@ def test_reverse_mapping_blends_the_crop_back_into_the_page():
     assert np.median(difference) <= 2 and np.percentile(difference, 99) <= 12
 
 
-def test_degenerate_baseline_gives_a_blank_crop(capsys):
-    """A one-point baseline cannot be cropped; the cropper prints an error and returns a blank 32 px wide crop."""
+def test_degenerate_baseline_gives_a_blank_crop(caplog):
+    """A one-point baseline cannot be cropped. The cropper logs a warning and returns a blank 32 px wide crop."""
     page = np.full(PAGE_SHAPE + (3,), 200, dtype=np.uint8)
     crop = EngineLineCropper(line_height=48, poly=2, scale=1.0).crop(page, np.array([[300.0, 300.0]]), [20, 8])
     assert crop.shape == (48, 32, 3) and crop.max() == 0
-    assert 'line crop failed' in capsys.readouterr().out
+    assert 'Line crop failed' in caplog.text

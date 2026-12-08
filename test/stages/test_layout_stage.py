@@ -93,6 +93,16 @@ def test_every_engine_returns_a_page_layout_of_the_same_page(method, models, fak
     assert all(isinstance(region, RegionLayout) for region in result.regions)
 
 
+@pytest.mark.parametrize(('method', 'stage'), [
+    ('LINE_POSTPROCESSING', 'line'),
+    ('LAYOUT_POSTPROCESSING', 'layout'),
+])
+def test_postprocessing_logs_a_warning_for_pages_without_regions(method, stage, models, cpu, caplog):
+    layout = PageLayout(id='empty', page_size=PAGE.shape[:2])
+    assert make(method, models, cpu).process_page(PAGE, layout) is layout
+    assert f'Skipping {stage} postprocessing for page empty. No text region present.' in caplog.text
+
+
 @pytest.mark.parametrize('method', ['LAYOUT_CNN', 'LINE_FILTER', 'REGION_SORTER_TRANSFORMER'])
 def test_model_path_relative_to_the_config_path(method, models, cpu):
     """The page parser passes the directory of the config; the methods with a model resolve MODEL_PATH against it.

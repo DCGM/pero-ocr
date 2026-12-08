@@ -1,8 +1,13 @@
-import numpy as np
+import logging
 import math
+
 import cv2
+import numpy as np
 from scipy import interpolate, ndimage
 from pero_ocr.utils.jit import jit
+
+
+logger = logging.getLogger(__name__)
 
 
 class EngineLineCropper(object):
@@ -18,7 +23,7 @@ class EngineLineCropper(object):
             line_coords = self.get_crop_inputs(baseline, heights, self.line_height)
             line_crop = self.fast_remap(img, line_coords)
         except:
-            print("ERROR: line crop failed.", heights, baseline)
+            logger.warning("Line crop failed. Heights: %s. Baseline: %s", heights, baseline)
             line_crop = np.zeros([self.line_height, 32, img.shape[2]], dtype=np.uint8)
 
         if return_mapping:

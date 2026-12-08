@@ -91,10 +91,11 @@ Required: `PageParser` fails on a configuration without it.
 | `TORCHSCRIPT_FUSER` | not set (torch's default, on) | `no` turns off TorchScript's tensor-expression fuser for the whole process, so that a model's output on the GPU does not depend on the inputs processed before it (#96) |
 
 **Numbered sections.** `[LAYOUT_PARSER]`, `[LINE_CROPPER]` and `[OCR]` can also be given as `[LAYOUT_PARSER_1]`,
-`[LAYOUT_PARSER_2]`, ...; an unnumbered section runs first, then the numbered ones in the order of their numbers taken
-as strings (`_10` before `_2`, #96). If both the unnumbered section and its `_0` section are present, both run and
-the parser logs a warning. `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs by number. `[DECODER]` is a single
-section.
+`[LAYOUT_PARSER_2]`, and so on. An unnumbered section runs first, followed by numbered sections in numeric order
+(`_2` before `_10`). If both the unnumbered section and its `_0` section are present, both run and the parser logs a
+warning. `[LINE_CROPPER_<n>]` and `[OCR_<n>]` with the same suffix run together. Legacy names with a suffix that starts
+with a number but contains other characters still run after the numbered sections, with a warning.
+`[DECODER]` is a single section.
 
 ## `[LAYOUT_PARSER]`
 

@@ -62,7 +62,7 @@ def test_page_without_lines():
     assert layout.regions[0].lines == []
 
 
-def test_a_line_the_engine_rejects_gets_a_black_square_crop(monkeypatch, capsys):
+def test_a_line_the_engine_rejects_gets_a_black_square_crop(monkeypatch, caplog):
     """When the engine raises ValueError for a line, the line gets a black LINE_HEIGHT x LINE_HEIGHT crop and the other
     lines are still cropped. (The current engine catches its own errors and returns a blank crop instead, so this
     fallback is not reached in practice.)"""
@@ -78,7 +78,7 @@ def test_a_line_the_engine_rejects_gets_a_black_square_crop(monkeypatch, capsys)
     rejected, cropped = crops(stage.process_page(PAGE, page_with_lines('text', 'text')))
     assert rejected.shape == (40, 40, 3) and rejected.max() == 0
     assert cropped.shape[0] == 40 and cropped.max() > 0
-    assert 'Failed to crop line r1-l0 in page p' in capsys.readouterr().out
+    assert 'Failed to crop line r1-l0 in page p: vertical line' in caplog.text
 
 
 def test_crop_lines_crops_the_given_lines_regardless_of_category():

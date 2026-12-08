@@ -66,9 +66,9 @@ processes one page at a time: `page_layout = page_parser.process_page(image, pag
 
 - **`[PAGE_PARSER]`** switches the stages on: `RUN_LAYOUT_PARSER`, `RUN_LINE_CROPPER`, `RUN_OCR`, `RUN_DECODER`. A stage
   that is off is not even built.
-- **Numbered sections.** `[LAYOUT_PARSER_1]`, `[LAYOUT_PARSER_2]`, ... run in the order of their numbers (as strings, so
-  `_10` runs before `_2`, issue #96). Numbered `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs, the cropper and then
-  the OCR of each number, so that different line categories can be cropped and read by different engines.
+- **Numbered sections.** See the [section ordering rules](../pero_ocr/README.md#page_parser).
+  Numbered `[LINE_CROPPER_<n>]` and `[OCR_<n>]` run in pairs, the cropper and then the OCR of each number,
+  so that different line categories can be cropped and read by different engines.
 - **After the stages** `PageParser` recomputes line confidences from available logits and clears both confidence fields
   on lines without logits. It warns about missing logits when OCR or decoding is enabled. It then applies
   `FILTER_CONFIDENT_LINES_THRESHOLD` if set and computes the page confidence.
