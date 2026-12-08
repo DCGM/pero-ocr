@@ -72,6 +72,6 @@ def test_without_retrace_nothing_changes():
     np.testing.assert_array_equal(region.polygon, polygon)
 
 
-def test_empty_page(capsys):
+def test_empty_page(caplog):
     assert postprocess(page()).regions == []
-    assert 'Skipping layout post processing' in capsys.readouterr().out
+    assert 'Skipping layout postprocessing' in caplog.text

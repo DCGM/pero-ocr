@@ -146,6 +146,6 @@ def test_every_region_is_processed_and_empty_ones_are_left_alone():
     assert empty.lines == []
 
 
-def test_empty_page(capsys):
+def test_empty_page(caplog):
     assert postprocess(page(), STRETCH_LINES='max').regions == []
-    assert 'Skipping line post processing' in capsys.readouterr().out
+    assert 'Skipping line postprocessing' in caplog.text
