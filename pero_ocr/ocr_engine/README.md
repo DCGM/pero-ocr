@@ -1,8 +1,8 @@
 # OCR engines
 
 The `[OCR]` stage reads line crops and adds transcriptions, logits and confidence scores to the lines. Both engines
-expect crops at the model's training height. Set `[LINE_CROPPER] LINE_HEIGHT` to match `line_px_height` in the
-[model JSON](../README.md#the-ocr-models-json). For model inputs, outputs and export, see
+expect crops at the model's training height. Set the [cropper's `LINE_HEIGHT`](../core/README.md#line-cropper)
+to match `line_px_height` in the [model JSON](#ocr-model-json). For model inputs, outputs and export, see
 [Your own OCR model](../../docs/custom-models.md).
 
 ## Shared settings
@@ -38,3 +38,20 @@ Beam search settings apply to exported TorchScript transformer models.
 |---|---|---|
 | `BEAM_SIZE` | `1` | number of candidate sequences kept during transformer decoding. A width of one uses greedy decoding |
 | `BEAM_MERGING` | `best` | how to turn the beam into one transcription. `best` uses the top hypothesis, and `cn` (also `confusion_network`) combines hypotheses in a confusion network |
+
+## OCR model JSON
+
+`OCR_JSON` points to a file with these keys.
+
+| key | required | meaning |
+|---|---|---|
+| `checkpoint` | yes | the model's GPU version, relative to the json's folder; its CPU version is that name with `.cpu` appended (see [model file conventions](../README.md#how-the-configuration-is-read)); must not end with `.cpu` itself |
+| `characters` | yes | the model's characters, in the order of its outputs (without the CTC blank) |
+| `line_px_height` | yes | the crop height the model was trained on |
+| `line_vertical_scale` | yes | read, not used |
+| `net_name` | yes | the network's name; for a transformer that is not exported, its definition as JSON (`dim_model`, `dim_ff`, `heads`, `encoder_layers`, `decoder_layers`, `conv_subsampling`, ...) |
+| `exported` | no | transformer: `true` if `checkpoint` is a TorchScript export, otherwise a state dict built from `net_name` |
+| `embed_id` | no | the writing-style embedding to use: its index, or `mean` (the last one) |
+| `embed_num` | no | the number of embeddings; read, not used |
+| `max_line_width` | no | transformer: longer crops are read in overlapping parts of this width (pixels) |
+| `output_substitution_table` | no | a dictionary of substitutions applied to the text (see [shared settings](#shared-settings)) |

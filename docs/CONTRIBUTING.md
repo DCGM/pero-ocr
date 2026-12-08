@@ -49,7 +49,7 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 - **A change updates the documents that describe it, in the same change.** Each fact is written in one place
   (`docs/README.md`, "Where documentation goes"), so the place to update is the one that says it:
   - a config option added, changed or removed: its reference in `pero_ocr/README.md` or the engine README linked there;
-  - a key of the OCR model's json added, changed or removed: `pero_ocr/README.md`;
+  - a key of the OCR model's JSON added, changed or removed: `pero_ocr/ocr_engine/README.md`;
   - a `parse-folder` option: its `--help` and `pero_ocr/README.md`;
   - what is read or written (PAGE XML, ALTO, logits, the other outputs): `docs/input-and-output.md`, together with the
     regenerated golden files;

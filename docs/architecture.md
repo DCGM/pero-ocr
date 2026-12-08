@@ -74,8 +74,8 @@ processes one page at a time: `page_layout = page_parser.process_page(image, pag
   `FILTER_CONFIDENT_LINES_THRESHOLD` if set and computes the page confidence.
 - **Paths** in the configuration (models, the OCR json, the language model) are relative to the folder of
   `config.ini`, given to `PageParser` as `config_path`.
-- **Every option** of every section, with its default, and the keys of the OCR model's json are listed in
-  `pero_ocr/README.md`.
+- **Configuration options** and defaults are in the [configuration reference](../pero_ocr/README.md) and its
+  linked engine READMEs.
 
 A typical engine:
 
@@ -140,11 +140,9 @@ refine regions and lines, filter lines, and sort regions before cropping. See th
 
 ### Line cropper: `[LINE_CROPPER]`
 
-`EngineLineCropper` (`pero_ocr/core/crop_engine.py`) samples the page along each line's baseline and maps the band
-between its heights to a straight strip `LINE_HEIGHT` pixels high (`INTERP`: the order of the polynomial fitted to the
-baseline, 0 for a cubic interpolation through its points; `LINE_SCALE`: scales the heights, so how much of the
-surroundings the strip covers). The OCR network was trained on such strips, so the cropper's
-settings belong to the OCR model, and a change of the crops changes what the model reads.
+`EngineLineCropper` samples the page along each line's baseline and passes a straightened strip to OCR. The crop
+settings belong to the model because the OCR network was trained on those strips. See the
+[line cropper reference](../pero_ocr/core/README.md#line-cropper) for the parameters.
 
 ### OCR: `[OCR]`
 

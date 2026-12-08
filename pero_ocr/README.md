@@ -1,7 +1,7 @@
 # Configuration reference
 
-Find the options for `config.ini` and the OCR model's JSON here. Each engine's README documents its own
-parameters. For how the stages fit together, see the [architecture guide](../docs/architecture.md).
+Find shared `config.ini` options here and engine parameters in the linked package READMEs. For how the stages
+fit together, see the [architecture guide](../docs/architecture.md).
 
 ## Processing pages: `parse-folder` and `[PARSE_FOLDER]`
 
@@ -102,33 +102,12 @@ See the [layout engine reference](layout_engines/README.md) for each `METHOD` an
 
 ## `[LINE_CROPPER]`
 
-| option | default | meaning |
-|---|---|---|
-| `LINE_HEIGHT` | required | the height of the crops in pixels; must be what the OCR model expects (`line_px_height` in its json) |
-| `LINE_SCALE` | required | scales the line heights: how much of the surroundings above and below the text the crop covers |
-| `INTERP` | `0` | the order of the polynomial fitted to the baseline; `0`: a cubic interpolation through its points |
-| `CATEGORIES` | all | the lines to crop |
-
-A line that cannot be cropped gets a black crop and a warning.
+See the [line cropper reference](core/README.md#line-cropper) for crop size, interpolation, and category filtering.
 
 ## `[OCR]`
 
-See the [OCR engine reference](ocr_engine/README.md) for CTC and transformer methods and shared settings.
-
-### The OCR model's json
-
-| key | required | meaning |
-|---|---|---|
-| `checkpoint` | yes | the model's GPU version, relative to the json's folder; its CPU version is that name with `.cpu` appended ("Model files", above); must not end with `.cpu` itself |
-| `characters` | yes | the model's characters, in the order of its outputs (without the CTC blank) |
-| `line_px_height` | yes | the crop height the model was trained on |
-| `line_vertical_scale` | yes | read, not used |
-| `net_name` | yes | the network's name; for a transformer that is not exported, its definition as JSON (`dim_model`, `dim_ff`, `heads`, `encoder_layers`, `decoder_layers`, `conv_subsampling`, ...) |
-| `exported` | no | transformer: `true` if `checkpoint` is a TorchScript export, otherwise a state dict built from `net_name` |
-| `embed_id` | no | the writing-style embedding to use: its index, or `mean` (the last one) |
-| `embed_num` | no | the number of embeddings; read, not used |
-| `max_line_width` | no | transformer: longer crops are read in overlapping parts of this width (pixels) |
-| `output_substitution_table` | no | a dictionary of substitutions applied to the text (see `SUBSTITUTE_OUTPUT`) |
+See the [OCR engine reference](ocr_engine/README.md) for CTC and transformer methods, shared settings, and the
+[model JSON format](ocr_engine/README.md#ocr-model-json).
 
 ## `[DECODER]`
 
