@@ -61,3 +61,22 @@ def test_clip_keeps_the_longest_continuous_stretch(reverse):
     textline = layout_helpers.baseline_to_textline(baseline, [3, 3])
     clipped, _ = layout_helpers.mask_textline_by_region(baseline, textline, region)
     np.testing.assert_array_equal(clipped, expected)
+
+
+def test_vertical_order_breaks_ties_by_x_then_input_order():
+    baselines = [np.array([[50.0, 10.0], [90.0, 10.0]]), np.array([[20.0, 10.0], [60.0, 10.0]]),
+                 np.array([[0.0, 5.0], [40.0, 5.0]]), np.array([[20.0, 10.0], [70.0, 10.0]])]
+    assert layout_helpers.vertical_order(baselines) == [2, 1, 3, 0]
+
+
+@pytest.mark.parametrize('seed', range(5))
+def test_order_lines_vertical_does_not_depend_on_the_random_state(seed):
+    """Lines that start at the same height keep one order whatever the random state (#100)."""
+    import random
+    random.seed(seed)
+    np.random.seed(seed)
+    baselines = [np.array([[300.0, 50.0], [400.0, 50.0]]), np.array([[100.0, 50.0], [200.0, 50.0]]),
+                 np.array([[100.0, 20.0], [200.0, 20.0]])]
+    ordered, heights, textlines = layout_helpers.order_lines_vertical(baselines, ['a', 'b', 'c'], ['A', 'B', 'C'])
+    assert heights == ['c', 'b', 'a'] and textlines == ['C', 'B', 'A']
+    assert [b[0].tolist() for b in ordered] == [[100.0, 20.0], [100.0, 50.0], [300.0, 50.0]]

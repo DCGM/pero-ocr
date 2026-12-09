@@ -123,10 +123,9 @@ def test_the_adapted_downsample_carries_over_to_the_next_page(parsenet_path, cpu
     assert fresh_baselines[0][0, 1] != baselines[0][0, 1]
 
 
-@pytest.mark.xfail(reason='LayoutEngine.parse sorts lines left to right with random noise (np.random.rand) to break ties, '
-                          'and the regions are numbered in that order, so lines that start at the same x make the '
-                          'region order and ids random (#100)', strict=True)
 def test_region_order_does_not_depend_on_the_random_state(parsenet_path, cpu):
+    """Every line starts at the same x: the left-to-right sort that numbers the regions breaks the tie by the top,
+    not by random numbers (#100)."""
     page = layout_page(text=COLUMN, separators=[SEPARATOR_ABOVE_LINE_4])  # every line starts at x = 100
     state = np.random.get_state()
     try:
