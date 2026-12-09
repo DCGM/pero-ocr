@@ -6,9 +6,9 @@ so different OCR sections can supply different alphabets. Decoder-only runs with
 OCR section.
 
 The decoder cannot tell transformer logits from CTC logits (#141). A config is refused when the decoder's
-`CATEGORIES` overlap those of a transformer OCR section, or when a transformer section reads all categories. Lines
-without a category pass every filter, so give them a category when a transformer section is configured. Do not
-decode stored transformer logits.
+`CATEGORIES` overlap those of a transformer OCR section, or when a transformer section reads all categories. A line
+without a category passes every filter, so the transformer and the decoder both reach it: in a pipeline with a
+transformer section, give every line a category. Do not decode stored transformer logits.
 
 For legacy logits without character metadata, provide a matching CTC `OCR_JSON` in `[OCR]` or in a sole numbered
 CTC OCR section. If several CTC OCR sections are configured, `[OCR]` supplies the legacy alphabet.

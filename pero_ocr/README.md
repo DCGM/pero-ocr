@@ -75,7 +75,7 @@ The configuration is read with Python's `configparser`:
   both devices is delivered under both names (a copy or a hard link). `LAYOUT_YOLO` is the exception: one file for both
   devices (`pero_ocr/utils/paths.py`).
 - **`CATEGORIES`** limits a section to the lines (or regions) of those categories; not set, or empty, means all. A line
-  without a category passes every filter (issue #96).
+  without a category passes every filter: it was not classified, so every section handles it.
 
 ## `[PAGE_PARSER]`
 
