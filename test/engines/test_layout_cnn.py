@@ -134,9 +134,6 @@ def test_merge_lines_joins_the_parts_of_a_line(parsenet_path):
     assert [round(y) for y in mean_ys(lines('yes'))] == [132, 232]
 
 
-@pytest.mark.xfail(reason='MERGE_LINES truncates merged lines: the merged baseline is straight up to float rounding, '
-                          'shapely splits its intersection with the region at every vertex, and '
-                          'mask_textline_by_region keeps only the longest piece', strict=True)
 def test_merged_line_spans_both_parts(parsenet_path):
     layout = make(parsenet_path, DETECT_LINES='yes', MERGE_LINES='yes').process_page(
         SPLIT_PAGE, new_page([whole_page_region()]))

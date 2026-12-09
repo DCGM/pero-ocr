@@ -40,10 +40,7 @@ def assert_on_its_straight_line(baseline, original):
 
 # --- STRETCH_LINES ------------------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize('angle', [0, pytest.param(10, marks=pytest.mark.xfail(
-    reason='PostprocessingEngine.stretch_baselines rotates the baselines and the region into the frame of the tilt, '
-           'but then takes the x extent and the intersection from the unrotated region, so on a tilted region with '
-           'two or more lines the stretched lines stick out on one side and fall short on the other', strict=True))])
+@pytest.mark.parametrize('angle', [0, 10])
 def test_stretch_to_the_region_border(angle):
     region = tilted_region(angle)
     originals = [line.baseline.copy() for line in region.lines]
@@ -64,6 +61,16 @@ def test_stretch_a_single_tilted_line_to_the_region_border():
     assert_on_its_straight_line(region.lines[0].baseline, original)
     border = sg.Polygon(region.polygon).exterior
     assert all(border.distance(sg.Point(end)) < 1.0 for end in region.lines[0].baseline[[0, -1]])
+
+
+def test_stretch_keeps_an_unmatched_line_and_stretches_the_next_one():
+    outside = straight_line('outside', 200, 400, 40)
+    inside = straight_line('inside', 200, 400, 100)
+    region = box_region('r1', 50, 50, 750, 200, [outside, inside])
+    original = outside.baseline.copy()
+    postprocess(page(region), STRETCH_LINES='max')
+    np.testing.assert_array_equal(outside.baseline, original)
+    np.testing.assert_allclose(inside.baseline[[0, -1]], [[50, 100], [750, 100]])
 
 
 @pytest.mark.parametrize('angle', [0, 10])
@@ -139,6 +146,6 @@ def test_every_region_is_processed_and_empty_ones_are_left_alone():
     assert empty.lines == []
 
 
-def test_empty_page(capsys):
+def test_empty_page(caplog):
     assert postprocess(page(), STRETCH_LINES='max').regions == []
-    assert 'Skipping line post processing' in capsys.readouterr().out
+    assert 'Skipping line postprocessing' in caplog.text

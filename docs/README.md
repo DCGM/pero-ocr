@@ -42,5 +42,5 @@ Every fact is written in one place; everywhere else links to it.
 | [`dependencies.md`](dependencies.md) | whoever installs pero-ocr, depends on it, or changes a dependency, a bound or the lock |
 | [`benchmark.md`](benchmark.md) | whoever works with the benchmark (`benchmark/`) or changes anything in pero-ocr that can influence it |
 
-Every configuration option is listed in `pero_ocr/README.md`, how to run the tests in `test/README.md`, how to run the
-benchmark in `benchmark/README.md`.
+The [configuration reference](../pero_ocr/README.md) links to the engine parameters in each package README. See
+`test/README.md` for running tests and `benchmark/README.md` for running the benchmark.

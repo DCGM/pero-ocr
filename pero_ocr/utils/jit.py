@@ -14,7 +14,11 @@ try:
 except Exception:
     logging.warning('cannot import numba, creating dummy jit definition')
 
-    def jit(function):
-        def wrapper(*args, **kwargs):
-            return function(*args, **kwargs)
-        return wrapper
+    def jit(function=None, **_options):
+        if function is not None:
+            return function
+
+        def decorate(function):
+            return function
+
+        return decorate

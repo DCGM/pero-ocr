@@ -71,17 +71,26 @@ def ocr_factory(config, device, config_path=''):
 
 def page_decoder_factory(config, device, config_path=''):
     from pero_ocr.decoding import decoding_itf
-    ocr_chars = decoding_itf.get_ocr_charset(compose_path(config['OCR']['OCR_JSON'], config_path))
 
     use_cpu = config['DECODER'].getboolean('USE_CPU')
     device = device if not use_cpu else torch.device("cpu")
+    build_decoder = decoding_itf.decoder_builder(config['DECODER'], device, config_path)
 
-    decoder = decoding_itf.decoder_factory(config['DECODER'], ocr_chars, device, allow_no_decoder=False, config_path=config_path)
+    # Keep the configured alphabet for legacy logits that have no per-line character metadata.
+    ctc_sections = {name: config[name] for name in config.sections()
+                    if (name == 'OCR' or re.match(r'OCR_\d+', name))
+                    and config[name].get('METHOD', 'pytorch_ocr') == 'pytorch_ocr' and 'OCR_JSON' in config[name]}
+    fallback = ctc_sections.get('OCR')
+    if fallback is None and len(ctc_sections) == 1:
+        fallback, = ctc_sections.values()
+    fallback_chars = (tuple(decoding_itf.get_ocr_charset(compose_path(fallback['OCR_JSON'], config_path)))
+                      if fallback is not None else None)
+    decoder = build_decoder(fallback_chars) if fallback_chars is not None else None
     confidence_threshold = config['DECODER'].getfloat('CONFIDENCE_THRESHOLD', fallback=math.inf)
     carry_h_over = config['DECODER'].getboolean('CARRY_H_OVER')
     categories = config_get_list(config['DECODER'], key='CATEGORIES', fallback=[])
     return PageDecoder(decoder, line_confidence_threshold=confidence_threshold, carry_h_over=carry_h_over,
-                       categories=categories)
+                       categories=categories, build_decoder=build_decoder, fallback_chars=fallback_chars)
 
 
 class MissingLogits(Exception):
@@ -104,8 +113,12 @@ def prepare_dense_logits(line):
 
 
 class PageDecoder:
-    def __init__(self, decoder, line_confidence_threshold=None, carry_h_over=False, categories=None):
+    def __init__(self, decoder, line_confidence_threshold=None, carry_h_over=False, categories=None, *,
+                 build_decoder=None, fallback_chars=None):
         self.decoder = decoder
+        self.build_decoder = build_decoder
+        self.fallback_chars = fallback_chars
+        self.decoders = {fallback_chars: decoder} if fallback_chars is not None else {}
         self.line_confidence_threshold = line_confidence_threshold
         self.lines_examined = 0
         self.lines_decoded = 0
@@ -127,6 +140,20 @@ class PageDecoder:
 
         return page_layout
 
+    def decoder_for_line(self, line):
+        if self.build_decoder is None:
+            return self.decoder
+
+        characters = self.fallback_chars if line.characters is None else tuple(line.characters[:-1])
+        if characters is None:
+            raise ValueError("CTC logits without character metadata need a configured OCR alphabet")
+        if len(characters) + 1 != line.logits.shape[1]:
+            raise ValueError("The CTC alphabet does not match the number of logit columns")
+        if characters not in self.decoders:
+            # The benchmark restores this cache to its initial value before each page.
+            self.decoders = {**self.decoders, characters: self.build_decoder(characters)}
+        return self.decoders[characters]
+
     def decode_line(self, line):
         self.lines_examined += 1
 
@@ -137,16 +164,17 @@ class PageDecoder:
                 self.last_line = line.transcription
                 return line.transcription
 
+        decoder = self.decoder_for_line(line)
         t0 = time.time()
         if self.continue_lines:
             if not self.last_h and self.last_line:
-                self.last_h = self.decoder._lm.initial_h_from_line(self.last_line)
+                self.last_h = decoder._lm.initial_h_from_line(self.last_line)
 
-            hypotheses, last_h = self.decoder(logits, return_h=True, init_h=self.last_h)
-            last_h = self.decoder._lm.add_line_end(last_h)
+            hypotheses, last_h = decoder(logits, return_h=True, init_h=self.last_h)
+            last_h = decoder._lm.add_line_end(last_h)
             self.last_h = last_h
         else:
-            hypotheses = self.decoder(logits)
+            hypotheses = decoder(logits)
 
         self.seconds_decoding += time.time() - t0
         self.lines_decoded += 1
@@ -468,7 +496,7 @@ class LinePostprocessor(object):
 
     def process_page(self, img, page_layout: PageLayout):
         if not page_layout.regions:
-            print(f"Warning: Skipping line post processing for page {page_layout.id}. No text region present.")
+            logger.warning("Skipping line postprocessing for page %s. No text region present.", page_layout.id)
             return page_layout
 
         for region in page_layout.regions:
@@ -483,7 +511,7 @@ class LayoutPostprocessor(object):
 
     def process_page(self, img, page_layout: PageLayout):
         if not page_layout.regions:
-            print(f"Warning: Skipping layout post processing for page {page_layout.id}. No text region present.")
+            logger.warning("Skipping layout postprocessing for page %s. No text region present.", page_layout.id)
             return page_layout
 
         if self.retrace_regions:
@@ -507,11 +535,10 @@ class LineCropper(object):
             try:
                 line.crop = self.crop_engine.crop(
                     img, line.baseline, line.heights)
-            except ValueError:
+            except ValueError as exc:
                 line.crop = np.zeros(
                     (self.crop_engine.line_height, self.crop_engine.line_height, 3))
-                print(f"WARNING: Failed to crop line {line.id} in page {page_layout.id}. "
-                      f"Probably contain vertical line. Contanct Olda Kodym to fix this bug!")
+                logger.warning("Failed to crop line %s in page %s: %s", line.id, page_layout.id, exc)
         return page_layout
 
     def crop_lines(self, img, lines: list):
@@ -519,11 +546,10 @@ class LineCropper(object):
             try:
                 line.crop = self.crop_engine.crop(
                     img, line.baseline, line.heights)
-            except ValueError:
+            except ValueError as exc:
                 line.crop = np.zeros(
                     (self.crop_engine.line_height, self.crop_engine.line_height, 3))
-                print(f"WARNING: Failed to crop line {line.id}. Probably contain vertical line. "
-                      f"Contanct Olda Kodym to fix this bug!")
+                logger.warning("Failed to crop line %s: %s", line.id, exc)
 
 
 class PageOCR:
@@ -603,7 +629,7 @@ class PageOCR:
 
     @property
     def provides_ctc_logits(self):
-        return isinstance(self.ocr_engine, PytorchEngineLineOCR) or isinstance(self.ocr_engine, TransformerEngineLineOCR)
+        return isinstance(self.ocr_engine, PytorchEngineLineOCR)
 
     @staticmethod
     def update_line(line, new_line):
@@ -634,6 +660,16 @@ def get_prob(best_ids, best_probs):
 
 def get_default_device():
     return resolve_device(DeviceChoice.AUTO)
+
+
+def _section_order(section_id):
+    if section_id == '-1' or section_id.isdecimal():
+        try:
+            return int(section_id), section_id
+        except ValueError:
+            pass
+    # Legacy sections with nonnumeric suffixes still run, after numbered sections.
+    return math.inf, section_id
 
 
 class PageParser(object):
@@ -671,13 +707,29 @@ class PageParser(object):
             self.ocrs = self.init_config_sections(config, config_path, 'OCR', ocr_factory)
         if self.run_decoder:
             self.decoder = page_decoder_factory(config, self.device, config_path=config_path)
+            self.check_decoder_categories()
+
+    def check_decoder_categories(self):
+        """Refuse a config whose decoder would decode lines read by a transformer OCR section: transformer logits
+        are per decoding step, not CTC frames, and nothing on a line says which OCR wrote its logits (#141)."""
+        decoded = set(self.decoder.categories)
+        for key in sorted(self.ocrs, key=_section_order):
+            ocr = self.ocrs[key]
+            if ocr.provides_ctc_logits:
+                continue
+            if not ocr.categories or decoded & set(ocr.categories):
+                section = 'OCR' if key == '-1' else f'OCR_{key}'
+                read = ocr.categories if ocr.categories else 'all categories'
+                raise ValueError(f'[DECODER] decodes {sorted(decoded)}, but [{section}], a transformer OCR, reads '
+                                 f'{read}: the decoder needs CTC logits, set CATEGORIES so that they do not overlap')
 
     @property
     def provides_ctc_logits(self):
-        if not self.ocrs:
-            return False
-
         return any(ocr.provides_ctc_logits for ocr in self.ocrs.values())
+
+    @property
+    def provides_logits(self):
+        return bool(self.ocrs)
 
     def filter_confident_lines(self, page_layout):
         for region in page_layout.regions:
@@ -687,11 +739,11 @@ class PageParser(object):
 
     def process_page(self, image, page_layout):
         if self.run_layout_parser:
-            for _, layout_parser in sorted(self.layout_parsers.items()):
-                page_layout = layout_parser.process_page(image, page_layout)
+            for key in sorted(self.layout_parsers, key=_section_order):
+                page_layout = self.layout_parsers[key].process_page(image, page_layout)
 
         merged_keys = set(self.line_croppers.keys()) | set(self.ocrs.keys())
-        for key in sorted(merged_keys):
+        for key in sorted(merged_keys, key=_section_order):
             if self.run_line_cropper and key in self.line_croppers:
                 page_layout = self.line_croppers[key].process_page(image, page_layout)
             if self.run_ocr and key in self.ocrs:
@@ -715,7 +767,7 @@ class PageParser(object):
         """Return dict of sections.
 
         Naming convention: section_name_[0-9]+.
-            Also accepts other names, but logges warning.
+            Also accepts other names, but logs a warning.
             e.g. for OCR section: OCR, OCR_0, OCR_42_asdf, OCR_99_last_one..."""
         sections = {}
         if section_name in config.sections():
@@ -727,9 +779,7 @@ class PageParser(object):
 
         for config_section in section_names:
             section_id = config_section.replace(section_name + '_', '')
-            try:
-                int(section_id)
-            except ValueError:
+            if _section_order(section_id)[0] == math.inf:
                 logger.warning(
                     f'Warning: section name {config_section} does not follow naming convention. '
                     f'Use only {section_name}_[0-9]+.')

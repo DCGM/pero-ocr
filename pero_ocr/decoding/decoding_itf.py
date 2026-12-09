@@ -4,6 +4,7 @@ import pickle
 import sys
 import time
 import zipfile
+from functools import partial
 
 import torch
 from torch.nn import functional as F
@@ -74,8 +75,11 @@ def lm_factory(config, device, config_path=''):
 
 
 def decoder_factory(config, characters, device, allow_no_decoder=True, config_path=''):
-    full_characters = characters + [BLANK_SYMBOL]
+    return decoder_builder(config, device, config_path)(characters)
 
+
+def decoder_builder(config, device, config_path=''):
+    """Build decoders for different OCR alphabets with one shared language model."""
     decoder_type = config['TYPE']
 
     if decoder_type == 'FAST-LOG-RAW':
@@ -87,16 +91,26 @@ def decoder_factory(config, characters, device, allow_no_decoder=True, config_pa
 
         insertion_bonus = config.getfloat('INSERTION_BONUS', fallback=0.0)
         lm = lm_factory(config, device, config_path=config_path)
-        if lm is not None:
-            lm = LMWrapper(lm, full_characters[:-1], device)
-
-        sys.stderr.write(f"Constructing CTCPrefixLogRawNumpyDecoder({full_characters}, {k}, insertion_bonus={insertion_bonus}, {lm})\n")
-        return CTCPrefixLogRawNumpyDecoder(full_characters, k, lm, lm_scale, insertion_bonus=insertion_bonus)
+        return partial(_beam_decoder, k=k, lm=lm, device=device, lm_scale=lm_scale,
+                       insertion_bonus=insertion_bonus)
     elif decoder_type == 'GREEDY':
-        sys.stderr.write("Constructing GreedyDecoder({})\n".format(full_characters))
-        return GreedyDecoder(full_characters)
+        return _greedy_decoder
     else:
         raise ValueError("Unknown decoder type: '{}'".format(decoder_type))
+
+
+def _beam_decoder(characters, *, k, lm, device, lm_scale, insertion_bonus):
+    wrapper = LMWrapper(lm, characters, device) if lm is not None else None
+    full_characters = [*characters, BLANK_SYMBOL]
+    sys.stderr.write(f"Constructing CTCPrefixLogRawNumpyDecoder({full_characters}, {k}, "
+                     f"insertion_bonus={insertion_bonus}, {wrapper})\n")
+    return CTCPrefixLogRawNumpyDecoder(full_characters, k, wrapper, lm_scale, insertion_bonus=insertion_bonus)
+
+
+def _greedy_decoder(characters):
+    full_characters = [*characters, BLANK_SYMBOL]
+    sys.stderr.write(f"Constructing GreedyDecoder({full_characters})\n")
+    return GreedyDecoder(full_characters)
 
 
 def prepare_dense_logits(logits):

@@ -51,7 +51,8 @@ def texts(layout):
 def test_method_selects_the_engine(ctc_json, transformer_json, method, engine_class):
     options = {} if method is None else {'METHOD': method}
     ocr = make(transformer_json if engine_class is TransformerEngineLineOCR else ctc_json, **options)
-    assert isinstance(ocr.ocr_engine, engine_class) and ocr.provides_ctc_logits
+    assert isinstance(ocr.ocr_engine, engine_class)
+    assert ocr.provides_ctc_logits == (engine_class is PytorchEngineLineOCR)
     assert texts(ocr.process_page(None, page(line(1), line(3)))) == ['a', 'aaa']  # white blocks read as 'a'
 
 

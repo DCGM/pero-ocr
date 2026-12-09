@@ -66,6 +66,8 @@ for writing) and 2013-07-15. pero-ocr reads PAGE XML written by itself and by ot
 - The 2019 version has `Metadata` with the creator and the time of writing; the 2013 version none.
 - When a page has a `ReadingOrder`, the exported regions follow it. If IDs are prefixed with `validate_id=True`,
   the region references receive the same prefix.
+- A region sorter updates an existing `ReadingOrder` to match its result, so the region sequence and indexes agree
+  on export. The smart sorter preserves the original region and line coordinates.
 
 ### What pero-ocr reads
 
@@ -98,9 +100,11 @@ ALTO is what libraries and digitization systems take; unlike PAGE XML it has wor
   line's text to the line's logits (`pero_ocr/core/force_alignment.py`): the logits say where along the line each
   character was seen. `WC` is the word's confidence.
 - **Words need logits tied to positions in the line**, as a CTC model gives. A transformer's logits belong to its
-  decoding steps instead, so its words have no reliable positions; placing the words of a transformer's text needs
-  the logits of a CTC model with the same characters, which pero-ocr does not combine by itself. When the text cannot be aligned (no logits, or text
-  the logits cannot explain), the words are spread evenly over the line with a warning.
+  decoding steps instead: aligned the same way, its rows are spread over the line, so a word is placed by its
+  position in the text, not in the image (#103). Placing the words of a transformer's text in the image needs the
+  logits of a CTC model with the same characters, which pero-ocr does not combine yet (#108). When the text cannot be
+  aligned (no logits, or text the logits cannot explain), the words are spread evenly over the line with a warning.
+- `parse-folder` exports ALTO when the pipeline has an OCR stage or reads input logits (`--input-logit-path`).
 - **Hyphenation.** A word broken at the end of a line (ending with a character from `word_splitters`, `-` by default)
   gets the whole word in `SUBS_CONTENT` on both parts (`SUBS_TYPE` `HypPart1` and `HypPart2`). `parse-folder` does
   this only with `--word-splitters` (#96).
@@ -121,10 +125,9 @@ does not read ALTO yet (#96).
 ## Logits
 
 What the OCR saw, character by character: for every line, a matrix with one row per position along the line (CTC) or
-per decoding step (transformer) and one column per character, plus the CTC blank. pero-ocr keeps them because the
-confidences, the language-model decoding and the ALTO word positions are all computed from them, and stored logits
-let these be computed again later without the image and the OCR: `parse-folder -x pages/ --input-logit-path logits/`
-with a decoder, or with `--output-alto-path`.
+per decoding step (transformer) and one column per character or special symbol. `parse-folder` can export logits
+from either OCR method. Stored CTC logits can be reused for [decoding](../pero_ocr/decoding/README.md) or
+ALTO word alignment without rerunning OCR, using `parse-folder -x pages/ --input-logit-path logits/`.
 
 A `.logits` file is a Python pickle of a dictionary:
 
@@ -136,6 +139,9 @@ A `.logits` file is a Python pickle of a dictionary:
 
 - **Loading** fills the logits of the lines of the page that the file has; other lines are left without. Files from
   older versions without `line_characters` or `logit_coords` load too.
+- **Saving** requires logits, characters and logit coordinates for every line by default.
+  With `missing_line_logits_ok=True`, `save_logits()` and `save_logits_bytes()` keep incomplete line IDs and
+  store `None` for their logits, characters and logit coordinates.
 - **A pickle depends on the numpy and scipy that wrote it**: logits written under numpy 2 or scipy 1.8 and later
   cannot be loaded under older versions (`docs/dependencies.md`, "Changes that are not about results").
 - Load logits only from sources you trust: unpickling can run code.
@@ -158,6 +164,13 @@ A `.logits` file is a Python pickle of a dictionary:
   MIDI file per line. Piano systems read as LMX (category `pianoform`, from `PIANOFORM_MERGER`) give one piano score,
   `<page>.pianoform.musicxml` and `<page>.pianoform.mid`: the measures of the systems one after another in the order
   of the regions; a system whose LMX cannot be converted is left out with a warning.
+
+### Resuming `parse-folder`
+
+Rerun the same command with `-s` to retry incomplete pages. PAGE XML, ALTO, logits and rendered pages are written
+individually and checked by their expected filenames. A page may have some outputs even if a later output failed.
+When line crops or a combined transcription list are requested, every selected page is processed again.
+Existing crops may cover only part of a page, and the transcription list is rebuilt from the successful pages.
 
 ## Stability
 

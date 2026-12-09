@@ -98,7 +98,7 @@ for region in page_layout.regions:
 - [`CHANGELOG.md`](CHANGELOG.md): what changed in each release.
 - [`docs/custom-models.md`](docs/custom-models.md): an OCR model of your own: what pero-ocr expects from it, how to make its training data, and checking that pero-ocr can run it.
 - [`docs/input-and-output.md`](docs/input-and-output.md): what pero-ocr reads and writes: page images, PAGE XML, ALTO, logits, line images.
-- [`pero_ocr/README.md`](pero_ocr/README.md): every option of an engine's `config.ini` and of an OCR model's json.
+- [Configuration reference](pero_ocr/README.md) for `config.ini` options, engine parameters, and the OCR model JSON.
 - [`docs/`](docs/README.md): the other documents: testing, dependencies, the benchmark, the contributing rules.
 - [`test/README.md`](test/README.md): running the tests (`pytest`, CPU only, no models or data needed).
 - [`benchmark/README.md`](benchmark/README.md): running the benchmark, which records, scores and compares what engines produce on a set of pages.

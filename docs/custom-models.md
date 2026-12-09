@@ -91,7 +91,7 @@ every engine configuration that runs the model:
 - `INTERP`: how the crop follows a curved baseline: the order of a polynomial fitted to its points, or 0 for a cubic
   interpolation through them.
 
-How the cropper works: `docs/architecture.md`, "Line cropper"; every option: `pero_ocr/README.md`.
+See the [line cropper reference](../pero_ocr/core/README.md#line-cropper) for all parameters and defaults.
 
 ### What the engine does with the crops
 
@@ -109,7 +109,8 @@ do the same:
   lost (#141).
 - Transformer: a batch narrower than 1088 px is padded with black to 1088 px, with the content in the middle (#141).
   Lines wider than `max_line_width` (json) are split into parts of that width, overlapping by a quarter of it, the
-  parts are read separately and their texts are joined where they overlap best.
+  parts are read separately and their texts are joined where they overlap best. If no text overlap is found,
+  both parts are kept in full along with their corresponding logit rows.
 
 A model that reads a line differently depending on the black margin on its right reads it differently depending on the
 other lines of the page. Train with a black margin of varying width on the right (and 32 px on the left), so the
@@ -121,7 +122,7 @@ The `characters` of the json are the model's output classes in order: output `i`
 entry is one character; an entry can be a longer string, which is then written as a whole. The text is whatever the
 model was trained to write: pero-ocr does not normalise it, so the Unicode form of the training texts (composed, NFC,
 or decomposed, NFKD) is the form of the output. The optional `output_substitution_table` of the json maps the text
-afterwards (`pero_ocr/README.md`).
+afterwards. See the [OCR model JSON reference](../pero_ocr/ocr_engine/README.md#ocr-model-json).
 
 - No entry may be U+200B (zero-width space): pero-ocr uses it for the CTC blank, and the decoder rejects a model that
   has it among its characters (#141).
@@ -241,7 +242,7 @@ few lines (with no learned weights), and `write_ctc()` and `write_transformer()`
 - A transformer adds `"exported": true` (a JSON boolean: a string such as `"false"` counts as true, #141) and usually
   `max_line_width`; a model of tokens adds `token_separator`; a CTC model with embeddings adds `embed_id`.
 
-Every key, with its default: `pero_ocr/README.md`, "The OCR model's json".
+See the [OCR model JSON reference](../pero_ocr/ocr_engine/README.md#ocr-model-json) for the full list of keys.
 
 ## Running it
 

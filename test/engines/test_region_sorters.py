@@ -72,6 +72,21 @@ def test_side_by_side_columns(method):
     columns = page(region('right', 500, 50, 700, 400), region('left', 20, 50, 220, 400))
     layout = make(method).process_page(IMAGE, columns)
     assert ids(layout) == ['left', 'right']
+    assert layout.reading_order is None
+
+
+@pytest.mark.parametrize('method', SORTERS)
+def test_sorted_columns_override_imported_reading_order(method):
+    source = page(region('left', 20, 50, 220, 400), region('right', 500, 50, 700, 400))
+    source.reading_order = {'right': 0, 'left': 1}
+    layout = PageLayout()
+    layout.from_pagexml_string(source.to_pagexml_string())
+    assert ids(layout) == ['right', 'left']
+
+    layout = make(method).process_page(IMAGE, layout)
+    assert ids(layout) == ['left', 'right']
+    assert [region.get('id') for region in layout.to_pagexml_tree().iter('TextRegion')] == ['left', 'right']
+    assert layout.reading_order == {'left': 0, 'right': 1}
 
 
 @pytest.mark.parametrize('method', SORTERS)
@@ -104,10 +119,35 @@ def test_categories_sort_only_those_regions(method):
     assert ids(layout) == ['stamp', 'image'] + IN_ORDER
 
 
-def test_smart_sorter_on_a_tilted_page():
-    """The smart sorter estimates the page rotation from the lines of the biggest region and sorts in that frame."""
-    layout = make('REGION_SORTER_SMART').process_page(IMAGE, scrambled(angle=4.0))
+@pytest.mark.parametrize('closed', [False, True])
+def test_smart_sorter_on_a_tilted_page(closed):
+    source = scrambled(angle=4.0)
+    if closed:
+        for r in source.regions:
+            r.polygon = np.vstack((r.polygon, r.polygon[0]))
+    originals = {r.id: (r.polygon, [(line.polygon, line.baseline) for line in r.lines])
+                 for r in source.regions}
+
+    layout = make('REGION_SORTER_SMART').process_page(IMAGE, source)
     assert ids(layout) == IN_ORDER
+    for r in layout.regions:
+        polygon, line_geometry = originals[r.id]
+        assert r.polygon is polygon
+        for line, (outline, baseline) in zip(r.lines, line_geometry):
+            assert line.polygon is outline
+            assert line.baseline is baseline
+
+
+@pytest.mark.parametrize('reverse_baselines', [False, True])
+def test_smart_sorter_separates_close_tilted_regions(reverse_baselines):
+    lower = region('lower', 40, 205, 600, 305, angle=25)
+    upper = region('upper', 70, 100, 710, 200, angle=25)
+    if reverse_baselines:
+        for r in (lower, upper):
+            for line in r.lines:
+                line.baseline = line.baseline[::-1]
+    layout = make('REGION_SORTER_SMART').process_page(IMAGE, page(lower, upper))
+    assert ids(layout) == ['upper', 'lower']
 
 
 def test_smart_sorter_on_a_tilted_page_without_lines():

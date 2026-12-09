@@ -43,41 +43,28 @@ class PostprocessingEngine(object):
 
         if self.stretch_lines == 'max':
             region_poly = helpers.rotate_coords(region.polygon, rotation, (0, 0))
-            baselines_stretched = []
-            region_poly = np.concatenate((region_poly, region_poly[:1, :]), axis=0)
-            for baseline in baselines:
+            region_shape = sg.Polygon(region_poly)
+            left, _, right, _ = region_shape.bounds
+            for line, baseline in zip(region.lines, baselines):
                 line_interpf = np.poly1d(np.polyfit(baseline[:, 0], baseline[:, 1], 1))
-                y_1 = line_interpf(np.amin(region.polygon[:, 0]))
-                y_2 = line_interpf(np.amax(region.polygon[:, 0]))
-                baseline_ls = sg.LineString([(np.amin(region.polygon[:, 0]), y_1), (np.amax(region.polygon[:, 0]), y_2)])
-                region_ls = sg.Polygon(region.polygon)
+                fitted_line = sg.LineString([(left, line_interpf(left)), (right, line_interpf(right))])
+                intersection = region_shape.intersection(fitted_line)
+                if isinstance(intersection, sg.LineString) and not intersection.is_empty:
+                    endpoints = np.asarray(intersection.coords)
+                    start = endpoints[np.argmin(endpoints[:, 0])]
+                    end = endpoints[np.argmax(endpoints[:, 0])]
+                    stretched = self.filter_points(np.vstack((start, baseline, end)))
+                    line.baseline = helpers.rotate_coords(stretched, -rotation, (0, 0))
+            return
 
-                intersections_ls = region_ls.intersection(baseline_ls)
-                #intersection can be empty due to borderline baselines and integer coordinate rotations
-
-                if isinstance(intersections_ls, sg.LineString):
-                    intersections = np.asarray(list(zip(*intersections_ls.coords.xy)))
-                    if len(intersections) > 0:
-                        intersection_left = intersections[np.argmin(intersections[:, 0]), :]
-                        intersection_right = intersections[np.argmax(intersections[:, 0]), :]
-
-                        new_baseline = np.concatenate((intersection_left[np.newaxis, :], baseline, intersection_right[np.newaxis, :]), axis=0)
-                        new_baseline = self.filter_points(new_baseline)
-
-                        baselines_stretched.append(new_baseline)
-
-        elif self.stretch_lines > 0:
-            baselines_stretched = []
-            for baseline in baselines:
+        if self.stretch_lines > 0:
+            for line, baseline in zip(region.lines, baselines):
                 last_point = baseline[-1:, :].copy()
                 last_point[0, 0] += self.stretch_lines
                 first_point = baseline[:1, :].copy()
                 first_point[0, 0] -= self.stretch_lines
-                baselines_stretched.append(np.concatenate((first_point, baseline, last_point), axis=0))
-
-        baselines_stretched = [helpers.rotate_coords(baseline, -rotation, (0, 0)) for baseline in baselines_stretched]
-        for line, baseline in zip(region.lines, baselines_stretched):
-            line.baseline = baseline
+                stretched = np.concatenate((first_point, baseline, last_point), axis=0)
+                line.baseline = helpers.rotate_coords(stretched, -rotation, (0, 0))
 
     def resample_baselines(self, region):
         baselines = [line.baseline for line in region.lines]

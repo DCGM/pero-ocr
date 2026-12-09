@@ -33,11 +33,10 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 
 - **Work happens on `develop`.** Branch from it (`git clone -b develop git@github.com:DCGM/pero-ocr.git`) and open the
   pull request into it. Never into `main`: it holds the releases, which the maintainers make.
-- **The description says what the change does and why, and ends with a `Tests` section**: the result of the test
-  suite on the last commit ("Tests", below). GitHub fills in the template (`.github/pull_request_template.md`) when the
-  pull request is opened.
+- **The description says what the change does and why, and ends with a `Tests` section** (see "Tests" below).
+  GitHub fills in the template (`.github/pull_request_template.md`) when the pull request is opened.
 - **Before merging a change that can influence the benchmark's records, a maintainer runs the GPU tier** on its last
-  commit: the benchmark with real models on real pages, which are not public, compared with the records of `develop`
+  commit: the benchmark with real models on real pages, which are not public, compared with the latest release
   (`docs/testing.md`, "The GPU tier"). The maintainer adds its result to the `Tests` section; you need to do nothing
   for it, but a change pushed after the run that can influence the records needs a new run, so say when the pull
   request is ready.
@@ -49,11 +48,13 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 
 - **A change updates the documents that describe it, in the same change.** Each fact is written in one place
   (`docs/README.md`, "Where documentation goes"), so the place to update is the one that says it:
-  - a config option or a key of the OCR model's json added, changed or removed: `pero_ocr/README.md`;
+  - a config option added, changed or removed: its reference in `pero_ocr/README.md` or the engine README linked there;
+  - a key of the OCR model's JSON added, changed or removed: `pero_ocr/ocr_engine/README.md`;
   - a `parse-folder` option: its `--help` and `pero_ocr/README.md`;
   - what is read or written (PAGE XML, ALTO, logits, the other outputs): `docs/input-and-output.md`, together with the
     regenerated golden files;
-  - a new engine, stage, network interface or output format: `docs/architecture.md`;
+  - a new engine: its package README and `docs/architecture.md`;
+  - a new stage or network interface: `docs/architecture.md`;
   - what the OCR engines give an OCR network or read from it (the crops, the padding, the calls, the json, loading the
     model files): `docs/custom-models.md` and, if it checks it, `check-ocr-model`;
   - a known bug or odd behaviour that a document mentions: that document, when the bug is fixed.
@@ -61,13 +62,16 @@ code, comments, docs, test data, commit messages, issues or pull requests.
 
 ## Tests
 
-- **Every change keeps `pytest` green**, in the basis environment (`requirements/lock.txt`). A test that fails because
-  of a deliberate change is updated in the same change, never deleted or loosened to make it pass.
-- **A pull request reports its tests in a `Tests` section**, the last of its description: the commit, the test
-  suite's result on it (the environment, the lock and its Python or which other, and pytest's last line: passed,
-  xfailed, nothing failed), and any other check the change needed (a script run by hand, a fresh install). The GPU
-  tier, when it is run, is the subsection `GPU tier` ("For maintainers"). An issue that reports tests (a release, a
-  verification) ends with the same section.
+- **Run `pytest` in the basis environment (`requirements/lock.txt`) after changes that can affect the suite.**
+  A test that fails because of a deliberate change is updated in the same change, never deleted or loosened to make
+  it pass.
+- **Documentation-only changes do not require a `pytest` run.** For a documentation-only pull request, say so in
+  `Tests`. For a documentation-only follow-up on a tested pull request, keep the existing results and identify the
+  commit they were run on.
+- **A pull request reports its checks in a `Tests` section** at the end of its description. For a test run, give the
+  tested commit, the environment (including the lock and Python version when using the basis), and pytest's last
+  line. Include any other checks the change needed, such as a script run by hand or a fresh install. The GPU tier
+  goes under `GPU tier` ("For maintainers"). An issue that reports tests ends with the same section.
 - **A test goes into the tier of what it tests**, and every test file starts with a docstring saying what it covers.
   The tiers and how to choose one are in `docs/testing.md`, "The tiers follow the call stack".
 - **Every new engine gets engine tests and a consistency check**, unless it cannot have a meaningful check: its model
@@ -157,6 +161,26 @@ in `pyproject.toml`, when another project depends on it (`docs/dependencies.md`)
   3. recompile the lock (`requirements/lock.in`), move or add the bounds with their comments, and regenerate the
      frozen data only if the new environment becomes the basis.
 
+## Comparing results
+
+When comparing pero-ocr output, keep the conditions of each run reproducible and vary the factor you are testing.
+
+- **TorchScript's fuser.** Set `[PAGE_PARSER] TORCHSCRIPT_FUSER = no` unless the fuser is what you are testing.
+  With the fuser on, a model's GPU output can depend on the inputs it processed earlier in the same process.
+- **The environment.** Use the same lock (`requirements/lock.txt`), device and driver for each run. If the test
+  compares devices or environments, record what differs. Changes in torch, CUDA and cuDNN can affect the results
+  (`docs/dependencies.md`).
+- **The same pages, in the same order, in a new process**: pero-ocr keeps state from one page to the next (`LAYOUT_CNN`
+  adapts its downsample, a decoder with `CARRY_H_OVER` primes a page with the page before; `docs/benchmark.md`, "Every
+  page on its own"), so a page's result depends on the pages processed before it.
+- **The layout breaks ties at random** (issue #100): two runs can number the regions and lines differently and order
+  lines of the same height differently. Seed numpy's and Python's random generators (the benchmark seeds them per
+  page from the page's name), or compare geometry and text rather than ids and order.
+
+The benchmark does all of this for every page (the fuser off, the state reset and the generators seeded before each
+page, the environment recorded and guarded): compare with its records, a free run
+(`--out`) for an experiment, whenever you can (`benchmark/README.md`).
+
 ## The benchmark
 
 The benchmark (`benchmark/`) records what a commit produces, page by page; the GPU tier and the evaluation of
@@ -182,13 +206,25 @@ are and how a benchmark is run; this section says when.
 
 - **A pull request that can influence the benchmark's records** (a change of pero-ocr's code, its dependencies, the
   benchmark or the configs) **is merged only after the GPU tier was run on its last commit**, compared with the
-  records of the target branch:
+  records of the latest release:
   - into `develop`: the **develop tier**, the develop benchmark with its base registry plus the extensions for what
     the change can influence;
   - into `main` (a release, below): always the **official tier**.
 
   A change of documentation or tests only does not need it.
 - **A change pushed after the run that can influence the records needs a new run.**
+- **The base is always the latest release**, for a pull request into `develop` as for a release: the records of the
+  newest release kept in the maintainers' backup. `develop` must never drift from the release unnoticed: compared
+  only with the commit before it, each pull request could add a difference below the tolerances, and their sum would
+  show only at the next release, with no telling where it came from. Compared with the release, every report shows
+  the whole drift so far. Every pull request stands on its own: it fixes, or declares and explains, the differences
+  its report shows. (The first release, with no release before it, is compared with whatever reference fits.)
+- **Run it exactly as `pero-ocr-private` says** (`AGENTS.md`, "Running a benchmark"), step by step, people and
+  agents alike: where the models, benchmarks, registries and the release's records come from, how the copies are
+  checked, how missing base units are computed, which records are kept. **A GPU tier report against anything else
+  than the latest release's records in the backup** (a branch, an earlier develop commit, records of your own,
+  copies not checked against the backup) **is not a GPU tier result and must not be posted as one**; when the
+  procedure cannot be followed, say so in the pull request instead of reporting a verdict.
 - **The result goes into the subsection `GPU tier` of the `Tests` section** (the template has it), filled in by
   whoever ran it: the tier and the registries, a few sentences on the verdicts and the differences (for a FAIL or
   EXPECTED, why the change is right), and the `summary.md` of each consistency report (verdicts and the largest
@@ -199,14 +235,13 @@ are and how a benchmark is run; this section says when.
 
 ### Merging into `develop`
 
-- **Fast-forward when you can** (recommended): rebase the pull request onto `develop`'s current tip, run the tests
-  and the GPU tier on that commit, and move `develop` to it:
+- **Fast-forward when you can** (recommended): rebase the pull request onto `develop`'s current tip, complete the
+  required checks, and move `develop` to that commit:
 
       git push origin <commit>:develop
 
-  The tested commit is then `develop`'s tip, and its records are the base for the next pull request without another
-  run. GitHub marks the pull request as merged by itself. A contributor's branch can be rebased by a maintainer when
-  the pull request allows edits from maintainers.
+  That commit becomes `develop`'s tip. GitHub marks the pull request as merged by itself. A maintainer can
+  rebase a contributor's branch when the pull request allows maintainer edits.
 - **Otherwise a merge commit**, for a pull request that cannot be fast-forwarded: an old branch whose author cannot
   update it, a rebase that would rewrite work others build on. It is made locally and pushed (GitHub's merge button
   is blocked by the protection, below), and GitHub marks the pull request as merged by itself:
@@ -215,7 +250,6 @@ are and how a benchmark is run; this section says when.
       git merge --no-ff origin/<branch>
       git push origin develop
 
-  `develop`'s new tip then has no records of its own; the next GPU tier records them first.
 - `main` is different: it is only ever fast-forwarded (below, "Releases").
 
 ### Branch protection
@@ -251,8 +285,10 @@ release, the tip of `main`, the tag and the official records are the same commit
 2. **Freeze `develop`**: from now until step 5, nothing is merged into it.
 3. **Open a pull request from `develop` into `main`** (`gh pr create --base main --head develop`): the review
    and the record of the release.
-4. **Run the test suite and the official tier on its last commit** and fill in the `Tests` section with its `GPU
-   tier`. The records are kept as `pero-ocr-private` says, once the release is made.
+4. **Run the test suite and the official tier on its last commit** (as `pero-ocr-private` says: the release's
+   records become the base of every tier until the next release, the develop tier included) and fill in the `Tests`
+   section with its `GPU tier`. Once the release is made, its records are copied back to the maintainers' backup
+   (`pero-ocr-private`, `AGENTS.md`): the only records that go there.
 5. **Fast-forward `main` to that commit**, never with GitHub's merge buttons:
 
        git push origin <commit>:main

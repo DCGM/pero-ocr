@@ -63,14 +63,22 @@ class LMWrapper:
         self._lm_device = device
         self._lm.to(device)
 
-        self._dict = {}
-        for i, c in enumerate(decoder_symbols):
-            self._dict[i] = self._lm.vocab[c]
+        vocab = self._lm.vocab
+        indices = np.array([vocab[c] for c in decoder_symbols], dtype=np.intp)
+        prefix = self._lm._unused_prefix_len
+        positional = np.arange(prefix, prefix + len(decoder_symbols), dtype=np.intp)
+        known_symbols = set(vocab)
+        known = np.array([c in known_symbols for c in decoder_symbols], dtype=bool)
+        # Older model pairs use spare LM tokens for unsupported characters at the end of an aligned alphabet.
+        if (len(positional) + prefix == len(vocab) and np.any(known)
+                and np.array_equal(indices[known], positional[known])):
+            indices = positional
+        self._vocab_indices = indices
 
     def advance_h0(self, x, h0):
         with torch.no_grad():
             pyth_h = h0.prepare_for_torch()
-            pyth_x = torch.from_numpy(x).to(dtype=torch.long, device=self._lm_device).unsqueeze(1) + self._lm._unused_prefix_len
+            pyth_x = torch.from_numpy(self.translate(x)).to(dtype=torch.long, device=self._lm_device).unsqueeze(1)
             _, h_new = self._lm.model(pyth_x, pyth_h)
         return HiddenState(h_new)
 
@@ -93,7 +101,7 @@ class LMWrapper:
                 assert(y.shape[1] == 1)
                 y = y[0]
 
-        return y.detach().to('cpu').numpy()[:, self._lm._unused_prefix_len:]
+        return y.detach().to('cpu').numpy()[:, self._vocab_indices]
 
     def eos_scores(self, h):
         with torch.no_grad():
@@ -124,4 +132,4 @@ class LMWrapper:
         return HiddenState(h1)
 
     def translate(self, symbols):
-        return np.vectorize(self._dict.get)(symbols)
+        return self._vocab_indices[symbols]

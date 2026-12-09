@@ -184,5 +184,6 @@ class TransformerRegionSorter:
         new_regions += [region for region in page_layout.regions if region not in new_regions]
 
         page_layout.regions = new_regions
+        page_layout.update_reading_order_from_regions()
 
         return page_layout

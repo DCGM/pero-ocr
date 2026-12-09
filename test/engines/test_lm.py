@@ -107,6 +107,20 @@ def test_ocr_characters_missing_from_lm_vocabulary_raise(lm):
         LMWrapper(lm, CHARS + ['x'], CPU)
 
 
+def test_aligned_alphabet_preserves_spare_tokens_for_old_models():
+    from brnolm.language_models.vocab import Vocabulary
+
+    lm = DummyLm()
+    lm.vocab = Vocabulary('</s>', 0)
+    for symbol in ['a', 'b', '<spare>']:
+        lm.vocab.add_word(symbol)
+
+    aligned = LMWrapper(lm, ['a', 'b', 'c'], CPU)
+    reordered = LMWrapper(lm, ['b', 'a', 'c'], CPU)
+    np.testing.assert_array_equal(aligned.translate(np.arange(3)), [1, 2, 3])
+    np.testing.assert_array_equal(reordered.translate(np.arange(3)), [2, 1, 0])
+
+
 # --- the wrapper --------------------------------------------------------------------------------------------------
 
 def test_initial_state_is_uniform(wrapper, lm):

@@ -1,7 +1,4 @@
-"""End-to-end runs of user_scripts/parse_folder.py with tiny models on CPU.
-
-parse_folder.py catches per-page exceptions and still exits 0, so the tests check the produced files, not only
-the exit code."""
+"""End-to-end runs of user_scripts/parse_folder.py with tiny models on CPU."""
 import os
 import pickle
 import subprocess
@@ -210,29 +207,29 @@ def test_skip_processed(full_run, tmp_path):
     assert sorted(os.listdir(xml_dir)) == ['page_a.xml', 'page_b.xml']
 
 
-def test_skip_processed_when_everything_is_done(full_run, tmp_path):
+def test_skip_processed_when_everything_is_done(full_run):
     _, config, images, out, _ = full_run
-    transcriptions = tmp_path / 'transcriptions.txt'
-    original = b'page_a-r001-l001.jpg bad cab\n'
-    transcriptions.write_bytes(original)
-    result = run('-c', config, '-i', images, '--output-xml-path', out['xml'], '-s',
-                 '--output-transcriptions-file-path', str(transcriptions))
+    original = os.stat(os.path.join(out['xml'], 'page_a.xml')).st_mtime_ns
+    result = run('-c', config, '-i', images, '--output-xml-path', out['xml'], '-s')
     assert result.returncode == 0, result.stderr
     assert 'Processing page_' not in result.stdout
-    assert transcriptions.read_bytes() == original
+    assert os.stat(os.path.join(out['xml'], 'page_a.xml')).st_mtime_ns == original
 
 
 def test_ocr_on_input_page_xml(full_run, tmp_path):
-    """Layout from PAGE XML (-x), OCR only, with the transformer engine."""
+    """Layout from PAGE XML (-x), OCR only, with the transformer engine and logits export."""
     _, _, images, out, _ = full_run
     config = write_engine(str(tmp_path / 'engine'), transformer=True, layout=False)
-    result = run('-c', config, '-i', images, '-x', out['xml'], '--output-xml-path', str(tmp_path / 'xml'))
+    result = run('-c', config, '-i', images, '-x', out['xml'], '--output-xml-path', str(tmp_path / 'xml'),
+                 '--output-logit-path', str(tmp_path / 'logits'))
     assert result.returncode == 0, result.stderr
     for name, text in PAGES.items():
         source = PageLayout(file=os.path.join(out['xml'], name + '.xml'))
         layout = PageLayout(file=str(tmp_path / 'xml' / (name + '.xml')))
         assert [line.id for line in layout.lines_iterator()] == [line.id for line in source.lines_iterator()]
         assert [line.transcription for line in layout.lines_iterator()] == text
+        layout.load_logits(str(tmp_path / 'logits' / (name + '.logits')))
+        assert all(line.logits is not None for line in layout.lines_iterator())
 
 
 def test_decoder_on_input_logits(full_run, tmp_path):
@@ -255,9 +252,74 @@ def test_unreadable_image_does_not_stop_the_run(tmp_path):
     images = write_images(str(tmp_path / 'images'))
     (tmp_path / 'images' / 'broken.jpg').write_bytes(b'not an image')
     result = run('-c', config, '-i', images, '--output-xml-path', str(tmp_path / 'xml'))
-    assert result.returncode == 0
+    assert result.returncode == 1
     assert 'ERROR: Failed to process file broken.' in result.stdout
+    assert '1 of 3 attempted page(s) failed' in result.stderr
     assert sorted(os.listdir(tmp_path / 'xml')) == ['page_a.xml', 'page_b.xml']
+
+
+def test_resume_retries_page_with_missing_alto(full_run, tmp_path):
+    _, config, images, _, _ = full_run
+    xml, alto, transcripts = (tmp_path / name for name in ('xml', 'alto', 'lines.txt'))
+    blocked = alto / 'page_a.xml'
+    blocked.mkdir(parents=True)
+    inputs = ('-c', config, '-i', images)
+    outputs = ('--output-xml-path', str(xml), '--output-alto-path', str(alto))
+    partial = run(*inputs, *outputs)
+    assert partial.returncode == 1, partial.stderr
+    assert (xml / 'page_a.xml').is_file()
+    assert (alto / 'page_b.xml').is_file()
+
+    blocked.rmdir()
+    resumed = run(*inputs, *outputs, '-s')
+    assert resumed.returncode == 0, resumed.stderr
+    assert 'Processing page_a' in resumed.stdout
+    assert 'Processing page_b' not in resumed.stdout
+    assert blocked.is_file()
+
+    alto_only = run(*inputs, '--output-alto-path', str(alto), '-s')
+    assert alto_only.returncode == 0, alto_only.stderr
+    assert 'Processing page_' not in alto_only.stdout
+
+    rebuilt = run(*inputs, *outputs, '--output-transcriptions-file-path', str(transcripts), '-s')
+    assert rebuilt.returncode == 0, rebuilt.stderr
+    assert all(f'Processing {page}' in rebuilt.stdout for page in PAGES)
+    expected = [text for lines in PAGES.values() for text in lines]
+    assert sorted(row.split(' ', 1)[1] for row in transcripts.read_text().splitlines()) == sorted(expected)
+    assert set(os.listdir(tmp_path)) == {'xml', 'alto', 'lines.txt'}
+
+
+@pytest.mark.parametrize('lmdb_output', [False, True], ids=['jpeg', 'lmdb'])
+def test_resume_line_export_reprocesses_pages_with_existing_xml(full_run, tmp_path, lmdb_output):
+    _, _, images, out, _ = full_run
+    xml_path = tmp_path / 'xml'
+    xml_path.mkdir()
+    page_a = PageLayout(file=os.path.join(out['xml'], 'page_a.xml'))
+    crop = f'page_a-{next(page_a.lines_iterator()).id}.jpg'
+    page_a.to_pagexml(str(xml_path / 'page_a.xml'))
+    PageLayout(id='page_b', page_size=(600, 800)).to_pagexml(str(xml_path / 'page_b.xml'))
+
+    output = tmp_path / ('lines.lmdb' if lmdb_output else 'lines')
+    args = ('-c', cropper_only_config(str(tmp_path)), '-i', images, '-x', str(xml_path),
+            '--output-line-path', str(output), '--output-xml-path', str(tmp_path / 'pages'),
+            '--process-count', '2')
+    first = run(*args)
+    assert first.returncode == 0, first.stderr
+    if lmdb_output:
+        import lmdb
+        with lmdb.open(str(output)) as database, database.begin(write=True) as transaction:
+            assert transaction.delete(crop.encode())
+    else:
+        (output / crop).unlink()
+
+    resumed = run(*args, '-s')
+    assert resumed.returncode == 0, resumed.stderr
+    assert set(os.listdir(tmp_path)) == {'xml', 'pages', 'crop.ini', output.name}
+    if lmdb_output:
+        with lmdb.open(str(output), readonly=True) as database, database.begin() as transaction:
+            assert transaction.get(crop.encode()) is not None
+    else:
+        assert (output / crop).is_file()
 
 
 def test_missing_config(tmp_path):
@@ -423,11 +485,10 @@ def test_redecoding_stored_logits_without_images(full_run, tmp_path):
         assert [line.transcription for line in layout.lines_iterator()] == text
 
 
-@pytest.mark.xfail(reason='PageOCR.provides_ctc_logits is true for the transformer engine, so parse_folder.py does '
-                          'not refuse ALTO export from transformer logits, whose word positions are wrong',
-                   strict=True)
-def test_transformer_engine_refuses_alto_without_ctc_logits(full_run, tmp_path):
+def test_transformer_engine_exports_alto(full_run, tmp_path):
+    """A transformer-only pipeline writes ALTO; its words are placed by their position in the text (#103)."""
     _, _, images, _, _ = full_run
     config = write_engine(str(tmp_path / 'engine'), transformer=True)
     result = run('-c', config, '-i', images, '--output-alto-path', str(tmp_path / 'alto'))
-    assert result.returncode == 2
+    assert result.returncode == 0, result.stderr
+    assert sorted(os.listdir(tmp_path / 'alto')) == sorted(name + '.xml' for name in PAGES)

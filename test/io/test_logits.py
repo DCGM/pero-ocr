@@ -24,10 +24,14 @@ def test_logits_file_structure(layout, tmp_path):
     raw = path.read_bytes()
     assert raw[:2] == b'\x80\x04', 'logits are pickled with protocol 4'
     data = pickle.loads(raw)
-    line_ids = [line.id for line in layout.lines_iterator()]
-    assert set(data) == set(line_ids) | META_KEYS
+    line_ids = {line.id for line in layout.lines_iterator()}
+    assert set(data) == line_ids | META_KEYS
+    assert set(data['line_characters']) == set(data['logit_coords']) == line_ids
     for line in layout.lines_iterator():
         if line.logits is None:
+            assert data[line.id] is None
+            assert data['line_characters'][line.id] is None
+            assert data['logit_coords'][line.id] is None
             continue
         assert isinstance(data[line.id], sparse.csc_matrix)
         assert data[line.id].dtype == np.float32
@@ -40,11 +44,14 @@ def test_missing_logits_raise(layout, tmp_path):
         layout.save_logits(str(tmp_path / 'page.logits'))
 
 
-@pytest.mark.xfail(reason='_gen_logits "continue"s an inner loop, so lines without logits are stored as None '
-                          'instead of being left out', strict=True)
-def test_missing_logits_ok_leaves_lines_out(layout):
+@pytest.mark.parametrize('missing_field', ['logits', 'characters', 'logit_coords'])
+def test_missing_logits_ok_saves_empty_record(layout, missing_field):
+    line = layout.regions[0].lines[0]
+    setattr(line, missing_field, None)
     data = pickle.loads(layout.save_logits_bytes(missing_line_logits_ok=True))
-    assert 'r001-l003' not in data
+    assert data[line.id] is None
+    assert data['line_characters'][line.id] is None
+    assert data['logit_coords'][line.id] is None
 
 
 def test_bytes_round_trip(layout):

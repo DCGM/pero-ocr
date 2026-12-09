@@ -964,6 +964,11 @@ class PageLayout(object):
     def sort_regions_by_reading_order(self):
         self.regions = sorted(self.regions, key=lambda region: self.reading_order.get(region.id, float('inf')))
 
+    def update_reading_order_from_regions(self):
+        """Refresh an existing reading order after a sorter has ordered the regions."""
+        if self.reading_order:
+            self.reading_order = {region.id: index for index, region in enumerate(self.regions)}
+
     def reading_order_to_pagexml(self, page_element: ET.SubElement, validate_id: bool = False):
         reading_order_element = ET.SubElement(page_element, "ReadingOrder")
         ordered_group_element = ET.SubElement(reading_order_element, "OrderedGroup")
@@ -979,26 +984,28 @@ class PageLayout(object):
         Generates logits as dictionary of sparse matrices
         :return: logit dictionary
         """
-        logits = []
-        characters = []
-        logit_coords = []
-        for region in self.regions:
-            for line in region.lines:
-                if missing_line_logits_ok and \
-                        (line.logits is None or line.characters is None or line.logit_coords is None):
-                    continue
-                if line.logits is None:
-                    raise Exception(f'Missing logits for line {line.id}.')
-                if line.characters is None:
-                    raise Exception(f'Missing logits mapping to characters for line {line.id}.')
-                if line.logit_coords is None:
-                    raise Exception(f'Missing logits coords for line {line.id}.')
-            logits += [(line.id, line.logits) for line in region.lines]
-            characters += [(line.id, line.characters) for line in region.lines]
-            logit_coords += [(line.id, line.logit_coords) for line in region.lines]
-        logits_dict = dict(logits)
-        logits_dict['line_characters'] = dict(characters)
-        logits_dict['logit_coords'] = dict(logit_coords)
+        logits_dict = {}
+        characters = {}
+        logit_coords = {}
+        for line in self.lines_iterator():
+            if missing_line_logits_ok and (
+                line.logits is None or line.characters is None or line.logit_coords is None
+            ):
+                logits_dict[line.id] = None
+                characters[line.id] = None
+                logit_coords[line.id] = None
+                continue
+            if line.logits is None:
+                raise Exception(f'Missing logits for line {line.id}.')
+            if line.characters is None:
+                raise Exception(f'Missing logits mapping to characters for line {line.id}.')
+            if line.logit_coords is None:
+                raise Exception(f'Missing logits coords for line {line.id}.')
+            logits_dict[line.id] = line.logits
+            characters[line.id] = line.characters
+            logit_coords[line.id] = line.logit_coords
+        logits_dict['line_characters'] = characters
+        logits_dict['logit_coords'] = logit_coords
         return logits_dict
 
     def save_logits(self, file_name: str, missing_line_logits_ok=False):

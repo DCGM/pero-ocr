@@ -66,7 +66,10 @@ class EngineLineDetectorSimple(object):
 
         for baseline_coord in baseline_coords[::-1]:
             valid_baseline = True
-            matching_objects = np.unique(img_crop_labeled[baseline_coord-10, :])[1:]
+            # Near the top, use the row just before the detected drop in ink.
+            probe_row = baseline_coord - 10 if baseline_coord >= 10 else baseline_coord
+            matching_objects = np.unique(img_crop_labeled[probe_row, :])
+            matching_objects = matching_objects[matching_objects != 0]
             if len(matching_objects) > 0:
                 for ind in matching_objects:
                     if ind in used_inds:

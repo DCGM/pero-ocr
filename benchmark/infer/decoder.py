@@ -86,7 +86,5 @@ def lines_to_decode(page_decoder, layout):
 
 
 def decoder_charset(ocr_engine):
-    """The characters a decoder reads the logits of an OCR engine with: the OCR engine's own (its [OCR] OCR_JSON), as
-    for a decoder in the same config as the OCR. The decoder's own [OCR] OCR_JSON is not used: a decoder can decode
-    OCR engines with different char sets, and its config keeps its own section for the record."""
+    """The OCR engine's JSON, used as an alphabet fallback for legacy logits without per-line metadata."""
     return os.path.abspath(os.path.join(ocr_engine.folder, ocr_engine.config()['OCR']['OCR_JSON']))

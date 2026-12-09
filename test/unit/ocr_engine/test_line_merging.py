@@ -1,7 +1,6 @@
 """Merging the parts of a long line that the OCR engines split (pero_ocr.ocr_engine.line_ocr_engine): finding the
 overlap and merging transcriptions and logits."""
 import numpy as np
-import pytest
 
 from pero_ocr.ocr_engine.line_ocr_engine import find_best_overlap, merge_transcriptions_and_logits
 
@@ -22,12 +21,12 @@ def test_merge_with_overlap():
     assert logits.shape[0] == len(text)
 
 
-@pytest.mark.xfail(reason='with no overlap, [:-overlap // 2] is [:0], which drops the whole first part',
-                   strict=True)
 def test_merge_without_overlap():
     parts = ['abc', 'xyz']
-    text, _ = merge_transcriptions_and_logits(parts, [logits_for(p) for p in parts])
+    part_logits = [logits_for(parts[0]), logits_for(parts[1]) + 10]
+    text, logits = merge_transcriptions_and_logits(parts, part_logits)
     assert text == 'abcxyz'
+    np.testing.assert_array_equal(logits, np.concatenate(part_logits))
 
 
 def test_merge_trims_logits_to_transcriptions():
