@@ -77,9 +77,8 @@ def run_transformer(directory, inputs, params):
 def run_layout_cnn(directory, inputs, params):
     """The [LAYOUT_PARSER] METHOD = LAYOUT_CNN engine (LayoutExtractor, with LayoutEngine and the frozen ParseNet) under
     every frozen config, on every frozen page: a fresh engine per page, so that the pages do not depend on each other
-    (the engine adapts its downsample from page to page). The engine breaks ties between lines with numpy's and
-    Python's global random state, which decides the order and ids of the regions when lines start at the same x (#100);
-    both are seeded before every page, so the frozen output is reproducible. The page goes in with its frozen non-text regions. Out come
+    (the engine adapts its downsample from page to page). The engine broke ties between lines at random until #100;
+    numpy's and Python's random generators are still seeded before every page, as a guard for reproducible output. The page goes in with its frozen non-text regions. Out come
     the regions in the order of the output layout: ids, categories, polygons, and per line id, baseline, heights and
     polygon; and the downsample the engine ended up with."""
     out = {}

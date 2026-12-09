@@ -173,9 +173,6 @@ When comparing pero-ocr output, keep the conditions of each run reproducible and
 - **The same pages, in the same order, in a new process**: pero-ocr keeps state from one page to the next (`LAYOUT_CNN`
   adapts its downsample, a decoder with `CARRY_H_OVER` primes a page with the page before; `docs/benchmark.md`, "Every
   page on its own"), so a page's result depends on the pages processed before it.
-- **The layout breaks ties at random** (issue #100): two runs can number the regions and lines differently and order
-  lines of the same height differently. Seed numpy's and Python's random generators (the benchmark seeds them per
-  page from the page's name), or compare geometry and text rather than ids and order.
 
 The benchmark does all of this for every page (the fuser off, the state reset and the generators seeded before each
 page, the environment recorded and guarded): compare with its records, a free run

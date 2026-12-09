@@ -25,7 +25,7 @@ any change, and the document for the part you change (`docs/README.md` lists the
   `docs/input-and-output.md`, and update it in the same change.
 - Before changing a dependency, a version bound in `pyproject.toml` or the lock, read `docs/dependencies.md`.
 - Use `[PAGE_PARSER] TORCHSCRIPT_FUSER = no` when comparing results, unless the fuser is what you are testing.
-  See `docs/CONTRIBUTING.md`, "Comparing results", for how to control the environment, page order and random ties.
+  See `docs/CONTRIBUTING.md`, "Comparing results", for how to control the environment and page order.
 - Before planning a GPU-tier run, read `pero-ocr-private`'s `AGENTS.md`, "Running a benchmark". Follow its procedure
   for using the latest release's records from the maintainers' backup. If a step is blocked, report the blocker
   in the PR (`docs/CONTRIBUTING.md`, "The GPU tier").

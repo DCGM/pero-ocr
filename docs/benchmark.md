@@ -65,7 +65,7 @@ out before each page:
 - `start_page()` (in `benchmark/infer/common.py`) runs before every page of every engine: it restores the attributes of pero-ocr's
   objects in the parser to their values after loading (`PageState`), stops the run when a list, dict or array of
   theirs changed in place (a restore cannot undo that), and seeds numpy's and Python's random generators from the page
-  name, so random tie-breaks (the layout engine's, issue #100) are the same in every run.
+  name. pero-ocr no longer breaks ties at random (#100); the seeding stays as a guard against randomness added later.
 - `PageState` sees only the attributes of pero-ocr's objects. State it cannot see (module globals, class attributes,
   settings or caches of torch, numpy, opencv or other libraries) has to be reset in `start_page()` explicitly; what a
   change must reset, and how to check it, is in `docs/CONTRIBUTING.md`, "The benchmark".

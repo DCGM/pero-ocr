@@ -111,8 +111,8 @@ with the engine the unit was recorded with; --force-model adds them anyway and r
 (unit.json "engine_changes"). Every line of a page is inferred. Every page is processed as if it were the first: the
 state pero-ocr's engines keep from page to page (PageState) is reset before it, so a page's records do not depend on the
 pages before it (their order, a page list, a resumed run). Every page is processed with numpy's and Python's random generators seeded
-from its name, so a rerun gives the same result (the layout engine breaks ties with np.random and orders the lines of a
-region with random.uniform, issue #100).
+from its name, a guard so that a rerun gives the same result should randomness come back (the layout engine broke ties
+at random until #100).
 
 Adopting units (--adopt-from <commit or folder> --adopt <unit id prefixes>): a run whose code changes only some stages
 copies the complete units of the other stages from the records of another commit instead of computing them again, e.g.

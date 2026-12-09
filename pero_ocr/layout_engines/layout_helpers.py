@@ -1,6 +1,5 @@
 import logging
 import math
-import random
 import warnings
 from copy import deepcopy
 from typing import Tuple, Optional
@@ -261,10 +260,9 @@ def merge_lines(baselines, heights):
 
     baselines = [np.asarray(baseline) for baseline in baselines]
 
-    baselines_order = [baseline[0][1] + random.uniform(0.001, 0.999) for baseline in
-                       baselines]  # adding random number to order to prevent swapping when two lines are on same y-coord
-    baselines = [baseline for _, baseline in sorted(zip(baselines_order, baselines))]
-    heights = [height for _, height in sorted(zip(baselines_order, heights))]
+    order = vertical_order(baselines)
+    baselines = [baselines[i] for i in order]
+    heights = [heights[i] for i in order]
 
     baselines = [rotate_coords(baseline, -rotation, (0, 0)) for baseline in baselines]
 
@@ -277,12 +275,18 @@ def order_lines_vertical(baselines, heights, textlines):
     :param heights: list of respective textline heights
     :param textlines: list of respective textline polygons
     """
-    baselines_order = [baseline[0][1]+random.uniform(0.001, 0.999) for baseline in baselines]  # adding random number to order to prevent swapping when two lines are on same y-coord
-    baselines = [baseline for _, baseline in sorted(zip(baselines_order, baselines))]
-    heights = [height for _, height in sorted(zip(baselines_order, heights))]
-    textlines = [textline for _, textline in sorted(zip(baselines_order, textlines))]
+    order = vertical_order(baselines)
+    baselines = [baselines[i] for i in order]
+    heights = [heights[i] for i in order]
+    textlines = [textlines[i] for i in order]
 
     return baselines, heights, textlines
+
+
+def vertical_order(baselines):
+    """The indices of the baselines from top to bottom by their first point; ties by its x, then by the input order,
+    so the order never depends on random numbers (#100)."""
+    return sorted(range(len(baselines)), key=lambda i: (baselines[i][0][1], baselines[i][0][0], i))
 
 
 def resample_baselines(baselines, num_points=10):

@@ -163,6 +163,24 @@ def test_page_xml_content(full_run):
         assert all(line.transcription_confidence > 0.99 for line in layout.lines_iterator())
 
 
+def test_layout_is_the_same_in_every_run(full_run, tmp_path):
+    """A second run on the same images writes the same PAGE XML apart from its timestamps: every line of the pages
+    starts at the same x, a tie the layout breaks without random numbers (#100)."""
+    _, config, images, out, _ = full_run
+    result = run('-c', config, '-i', images, '--output-xml-path', str(tmp_path / 'xml'))
+    assert result.returncode == 0, result.stderr
+
+    def without_timestamps(path):
+        root = ET.parse(path).getroot()
+        for element in root.iter('{*}Created', '{*}LastChange'):
+            element.text = None
+        return ET.tostring(root)
+
+    for name in PAGES:
+        assert without_timestamps(tmp_path / 'xml' / (name + '.xml')) == \
+            without_timestamps(os.path.join(out['xml'], name + '.xml'))
+
+
 def test_page_xml_has_the_golden_io_shape(full_run):
     """Same elements and attributes as the golden IO reference (minus features the run does not produce)."""
     _, _, _, out, _ = full_run
