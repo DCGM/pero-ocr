@@ -2,8 +2,13 @@
 
 The `[DECODER]` stage uses CTC logits to replace line transcriptions. It can run after CTC OCR or on
 [stored logits](../../docs/input-and-output.md#logits). Each line's character list identifies its logit columns,
-so different OCR sections can supply different alphabets and transformer lines keep their OCR text. Decoder-only
-runs with per-line character metadata need no OCR section.
+so different OCR sections can supply different alphabets. Decoder-only runs with per-line character metadata need no
+OCR section.
+
+The decoder cannot tell transformer logits from CTC logits (#141). A config is refused when the decoder's
+`CATEGORIES` overlap those of a transformer OCR section, or when a transformer section reads all categories. Lines
+without a category pass every filter, so give them a category when a transformer section is configured. Do not
+decode stored transformer logits.
 
 For legacy logits without character metadata, provide a matching CTC `OCR_JSON` in `[OCR]` or in a sole numbered
 CTC OCR section. If several CTC OCR sections are configured, `[OCR]` supplies the legacy alphabet.

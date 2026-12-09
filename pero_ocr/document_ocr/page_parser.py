@@ -152,9 +152,6 @@ class PageDecoder:
         return self.decoders[characters]
 
     def decode_line(self, line):
-        if line.has_transformer_logits:
-            return line.transcription
-
         self.lines_examined += 1
 
         logits = prepare_dense_logits(line)
@@ -695,6 +692,21 @@ class PageParser(object):
             self.ocrs = self.init_config_sections(config, config_path, 'OCR', ocr_factory)
         if self.run_decoder:
             self.decoder = page_decoder_factory(config, self.device, config_path=config_path)
+            self.check_decoder_categories()
+
+    def check_decoder_categories(self):
+        """Refuse a config whose decoder would decode lines read by a transformer OCR section: transformer logits
+        are per decoding step, not CTC frames, and nothing on a line says which OCR wrote its logits (#141)."""
+        decoded = set(self.decoder.categories)
+        for key in sorted(self.ocrs, key=_section_order):
+            ocr = self.ocrs[key]
+            if ocr.provides_ctc_logits:
+                continue
+            if not ocr.categories or decoded & set(ocr.categories):
+                section = 'OCR' if key == '-1' else f'OCR_{key}'
+                read = ocr.categories if ocr.categories else 'all categories'
+                raise ValueError(f'[DECODER] decodes {sorted(decoded)}, but [{section}], a transformer OCR, reads '
+                                 f'{read}: the decoder needs CTC logits, set CATEGORIES so that they do not overlap')
 
     @property
     def provides_ctc_logits(self):

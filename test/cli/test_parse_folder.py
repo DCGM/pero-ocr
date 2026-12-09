@@ -229,7 +229,7 @@ def test_ocr_on_input_page_xml(full_run, tmp_path):
         assert [line.id for line in layout.lines_iterator()] == [line.id for line in source.lines_iterator()]
         assert [line.transcription for line in layout.lines_iterator()] == text
         layout.load_logits(str(tmp_path / 'logits' / (name + '.logits')))
-        assert all(line.logits is not None and line.has_transformer_logits for line in layout.lines_iterator())
+        assert all(line.logits is not None for line in layout.lines_iterator())
 
 
 def test_decoder_on_input_logits(full_run, tmp_path):

@@ -70,14 +70,14 @@ def run(unit, registry, dataset, out):
 
 
 def lines_to_decode(page_decoder, layout):
-    """{line id: logit frames} of the lines a PageDecoder will decode: its categories, with CTC logits, and not confident
+    """{line id: logit frames} of the lines a PageDecoder will decode: its categories, with logits, and not confident
     enough to keep the OCR text (pero-ocr's own test, line_confident_enough, with its threshold); the frames are those
     it decodes (prepare_dense_logits: every frame, the padding included)."""
     from pero_ocr.document_ocr.page_parser import line_confident_enough, prepare_dense_logits
     threshold = page_decoder.line_confidence_threshold
     out = {}
     for line in layout.lines_iterator(page_decoder.categories):
-        if line.logits is None or line.has_transformer_logits:
+        if line.logits is None:
             continue
         logits = prepare_dense_logits(line)
         if threshold is None or not line_confident_enough(logits, threshold):

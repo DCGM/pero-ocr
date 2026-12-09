@@ -333,15 +333,31 @@ def test_transformer_only_engine_provides_no_ctc_logits(cpu, transformer_json):
     assert parser.provides_logits
 
 
-def test_decoder_skips_transformer_lines_in_a_mixed_pipeline(cpu, ctc_json, transformer_json):
+def test_decoder_with_a_transformer_on_other_categories(cpu, ctc_json, transformer_json):
+    """A transformer reads the titles, a CTC OCR the text; the decoder decodes only the text."""
     image, layout = written_page(('bad', 'text'), ('cab', 'title'))
     ocrs = [('', transformer_json, 'pytorch_ocr-transformer', ['title']),
             ('_1', ctc_json, 'pytorch_ocr', ['text'])]
-    decoder = '\n[DECODER]\nTYPE = GREEDY\nUSE_CPU = yes\nCATEGORIES = ["text", "title"]\n'
+    decoder = '\n[DECODER]\nTYPE = GREEDY\nUSE_CPU = yes\nCATEGORIES = ["text"]\n'
     parser = pp.PageParser(ocr_only_config(*ocrs, decoder=decoder), device=cpu)
-    assert parser.provides_ctc_logits
     assert texts(parser.process_page(image, layout)) == ['bad', 'cab']
     assert parser.decoder.lines_decoded == 1
+
+
+@pytest.mark.parametrize('transformer_categories, decoder_categories', [
+    (['title'], '["text", "title"]'),  # overlapping categories
+    (None, '["text"]'),                # the transformer reads every category
+    (['text'], '[]'),                  # an empty decoder list means text
+])
+def test_decoder_over_transformer_lines_is_refused(cpu, ctc_json, transformer_json, transformer_categories,
+                                                   decoder_categories):
+    """Nothing on a line says which OCR wrote its logits (#141), so a decoder whose categories meet a transformer
+    section's is refused when the parser is built."""
+    ocrs = [('_1', ctc_json, 'pytorch_ocr', ['text']),
+            ('_2', transformer_json, 'pytorch_ocr-transformer', transformer_categories)]
+    decoder = f'\n[DECODER]\nTYPE = GREEDY\nUSE_CPU = yes\nCATEGORIES = {decoder_categories}\n'
+    with pytest.raises(ValueError, match=r'\[OCR_2\], a transformer OCR'):
+        pp.PageParser(ocr_only_config(*ocrs, decoder=decoder), device=cpu)
 
 
 def test_pages_in_a_row_come_out_as_if_processed_alone(parsenet_path, ctc_json, cpu, tmp_path):
