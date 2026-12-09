@@ -25,6 +25,7 @@ class BaseEngineLineOCR(object):
         self.checkpoint = compose_path(self.config['checkpoint'], dirname(json_def))  # relative to the json
 
         self.characters = tuple(self.config['characters'])
+        self.token_separator = ''
 
         self.output_substitution = None
         if 'output_substitution_table' in self.config:
@@ -169,7 +170,7 @@ class BaseEngineLineOCR(object):
                             int((self.line_padding_px + lines[ids].shape[1]) // self.net_subsampling)]
 
                     elif self.model_type == "transformer":
-                        all_logit_coords[ids] = [0, len(transcription)]
+                        all_logit_coords[ids] = [0, line_logits.shape[0]]
 
                     if sparse_logits:
                         line_probs = softmax(line_logits, axis=1)

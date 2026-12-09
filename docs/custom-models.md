@@ -166,17 +166,26 @@ pero-ocr calls in this order:
 |---|---|---|
 | `encode(x)` | `x`: `[lines, 3, line_px_height, width]`, BGR from 0 to 1, `width` at least 1088, in the dtype of the module's first parameter or buffer (so a half-precision export gets half-precision input) | the encoded lines, any tensor |
 | `adapt(encoded)` | what `encode` returned | what `decode_step` takes; `[positions, lines, features]` for beam search (`BEAM_SIZE` above 1 repeats it along the second axis, #141) |
-| `decode_step(encoded, prefix)` | `prefix`: `int64`, `[lines, steps]`, the symbols so far | logits of the next symbol, `[lines, len(characters) + 2]` |
+| `decode_step(encoded, prefix)` | `prefix`: `int64`, `[lines, steps]`, the json's `prefix_tokens` if any, then the sentence boundary, then the symbols so far | logits of the next symbol, `[lines, len(characters) + 2]` |
 
 The output classes after the characters:
 
-- `len(characters)`: the **sentence boundary**. Every prefix starts with it, and a line ends when the model writes it.
+- `len(characters)`: the **sentence boundary**. Every prefix starts with it (after the `prefix_tokens`, if the json has
+  them), and a line ends when the model writes it.
 - `len(characters) + 1`: an **ignored symbol**, dropped from the text.
 
 pero-ocr writes the best symbol at every step (or keeps several hypotheses with `BEAM_SIZE`). It stops when every
-line of the batch has ended, or after 210 steps: the text of one line, or of one part of a split line, is cut after 210
-characters, so set `max_line_width` so that a part never holds more (the limit is fixed in the code, #141). A part is
-also what the model should have been trained on: lines up to `max_line_width` pixels wide.
+line of the batch has ended, or after `max_decoded_seq_length` steps (json, 210 if not given): the text of one line,
+or of one part of a split line, is cut after that many symbols, so set `max_line_width` so that a part never holds
+more. A part is also what the model should have been trained on: lines up to `max_line_width` pixels wide.
+
+Two more keys of the json serve models trained differently from pero-ocr's own:
+
+- `prefix_tokens`: symbols of `characters` fed to the decoder before the sentence boundary, such as the dataset or
+  direction tokens the model was trained with; exported models only.
+- `token_separator`: for a model whose symbols are tokens of several characters (music in LMX), the text joins them
+  with this separator, so that the tokens can be told apart; it must not be empty. The line confidence is computed
+  per character, so the lines of such a model get none.
 
 The module must have at least one parameter or buffer, from which pero-ocr takes the dtype.
 
@@ -231,7 +240,7 @@ few lines (with no learned weights), and `write_ctc()` and `write_transformer()`
 - `characters`, `line_px_height`: as above. `line_vertical_scale` must be there but is not used; `net_name` must be
   there and is only a name for an exported model (both could become optional, #141).
 - A transformer adds `"exported": true` (a JSON boolean: a string such as `"false"` counts as true, #141) and usually
-  `max_line_width`; a CTC model with embeddings adds `embed_id`.
+  `max_line_width`; a model of tokens adds `token_separator`; a CTC model with embeddings adds `embed_id`.
 
 See the [OCR model JSON reference](../pero_ocr/ocr_engine/README.md#ocr-model-json) for the full list of keys.
 

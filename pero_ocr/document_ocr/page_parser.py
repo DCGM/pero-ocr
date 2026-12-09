@@ -24,6 +24,7 @@ from pero_ocr.layout_engines.smart_sorter import SmartRegionSorter
 from pero_ocr.layout_engines.transformer_sorter import TransformerRegionSorter
 from pero_ocr.layout_engines.line_in_region_detector import detect_lines_in_region
 from pero_ocr.layout_engines.baseline_refiner import refine_baseline
+from pero_ocr.layout_engines.pianoform_systems import merge_pianoform_systems, Brace, STAFF_CATEGORY
 from pero_ocr.layout_engines import layout_helpers as helpers
 
 
@@ -39,6 +40,8 @@ def layout_parser_factory(config, device, config_path=''):
         layout_parser = LayoutExtractor(config, device, config_path=config_path)
     elif config['METHOD'] == 'LAYOUT_YOLO':
         layout_parser = LayoutExtractorYolo(config, device, config_path=config_path)
+    elif config['METHOD'] == 'PIANOFORM_MERGER':
+        layout_parser = PianoformMerger(config, device, config_path=config_path)
     elif config['METHOD'] == 'LINES_SIMPLE_THRESHOLD':
         layout_parser = TextlineExtractorSimple(config, config_path=config_path)
     elif config['METHOD'] == 'LINE_FILTER':
@@ -376,27 +379,18 @@ class LayoutExtractorYolo(object):
             id_str = 'r{:03d}'.format(start_id + box_id)
 
             x_min, y_min, x_max, y_max, conf, class_id = box.tolist()
-            polygon = np.array([[x_min, y_min], [x_min, y_max], [x_max, y_max], [x_max, y_min], [x_min, y_min]])
-            baseline_y = y_min + (y_max - y_min) / 2
-            baseline = np.array([[x_min, baseline_y], [x_max, baseline_y]])
-            height = np.floor(np.array([baseline_y - y_min, y_max - baseline_y]))
 
             category = result.names[class_id]
             if self.categories and category not in self.categories:
                 continue
 
-            region = RegionLayout(id_str, polygon, category=category, detection_confidence=conf)
-
-            if category in self.line_categories:
-                line = TextLine(
-                    id=f'{id_str}-l000',
-                    index=0,
-                    polygon=polygon,
-                    baseline=baseline,
-                    heights=height,
-                    category=category
-                )
-                region.lines.append(line)
+            region = helpers.region_from_box(
+                id_str,
+                (x_min, y_min, x_max, y_max),
+                category,
+                detection_confidence=conf,
+                with_line=category in self.line_categories
+            )
             page_layout.regions.append(region)
 
         page_layout = helpers.merge_page_layouts(page_layout_text, page_layout)
@@ -431,6 +425,25 @@ class LayoutExtractorYolo(object):
                 continue
             next_id = max(next_id, region_number + 1)
         return next_id
+
+
+class PianoformMerger(object):
+    """Merges each pair of staff regions joined by a detected brace into one pianoform region."""
+
+    def __init__(self, config, device, config_path=''):
+        use_cpu = config.getboolean('USE_CPU')
+        self.engine = LayoutEngineYolo(
+            model_path=compose_path(config['MODEL_PATH'], config_path),
+            device=device if not use_cpu else torch.device("cpu"),
+            detection_threshold=config.getfloat('DETECTION_THRESHOLD'),
+            image_size=LayoutExtractorYolo.get_image_size(config)
+        )
+        self.staff_category = config.get('STAFF_CATEGORY', fallback=STAFF_CATEGORY)
+
+    def process_page(self, img, page_layout: PageLayout):
+        result = self.engine.detect(img)
+        braces = [Brace(*box.tolist()[:5]) for box in result.boxes.data.cpu()]
+        return merge_pianoform_systems(page_layout, braces, img.shape, self.staff_category)
 
 
 class LineFilter(object):
@@ -583,7 +596,8 @@ class PageOCR:
                                 transcription=line_transcription,
                                 logits=line_logits,
                                 characters=self.ocr_engine.characters,
-                                logit_coords=line_logit_coords)
+                                logit_coords=line_logit_coords,
+                                token_separator=self.ocr_engine.token_separator)
             new_line.calculate_confidences(default_transcription_confidence=self.default_confidence)
 
             if not self.update_transcription_by_confidence:
@@ -623,6 +637,7 @@ class PageOCR:
         line.logits = new_line.logits
         line.characters = new_line.characters
         line.logit_coords = new_line.logit_coords
+        line.token_separator = new_line.token_separator
         line.character_confidences = new_line.character_confidences
         line.transcription_confidence = new_line.transcription_confidence
 

@@ -58,7 +58,8 @@ class TextLine(object):
                  character_confidences: Optional[List[Num]] = None,
                  transcription_confidence: Optional[Num] = None,
                  index: Optional[int] = None,
-                 category: Optional[str] = None):
+                 category: Optional[str] = None,
+                 token_separator: Optional[str] = None):
         self.id = id
         self.index = index
         self.baseline = baseline
@@ -72,6 +73,7 @@ class TextLine(object):
         self.character_confidences = character_confidences
         self.transcription_confidence = transcription_confidence
         self.category = category
+        self.token_separator = token_separator
 
     def get_dense_logits(self, zero_logit_value: int = -80):
         dense_logits = self.logits.toarray()
@@ -83,6 +85,12 @@ class TextLine(object):
         return log_softmax(dense_logits)
 
     def calculate_confidences(self, default_transcription_confidence=None, *, warn_missing_logits=True):
+        if self.token_separator:
+            # Confidences are computed per character of the transcription, which does not match token logits.
+            self.character_confidences = None
+            self.transcription_confidence = default_transcription_confidence
+            return
+
         if self.logits is None:
             if warn_missing_logits:
                 logger.warning(f'Error: Unable to calculate confidences for line {self.id} due to missing logits.')

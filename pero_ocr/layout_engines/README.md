@@ -46,6 +46,27 @@ largest `r<number>` prefix among retained text regions, or at `r000` if none hav
 | `LINE_CATEGORIES` | none | the classes that also receive a line spanning the box, with a horizontal baseline through its center |
 | `USE_CPU` | `no` | run the model on the CPU |
 
+## `PIANOFORM_MERGER`
+
+Piano systems for a music OCR (`pianoform_systems.py`): every pair of staff regions joined by a brace, which a YOLO
+detector finds, is replaced by one region of category `pianoform` with one line across it. A staff belongs to a brace
+when its centre lies within the brace box extended by 30 % of its height up and down. A brace with another number of
+staves than two is skipped, and so is a staff already joined by a more confident brace. The system takes the place of
+its upper staff among the page's regions. Requires `ultralytics`.
+
+| option | default | meaning |
+|---|---|---|
+| `MODEL_PATH` | required | the YOLO model of the braces |
+| `DETECTION_THRESHOLD` | required | the detection confidence braces must reach |
+| `IMAGE_SIZE` | the model's | the input size: an integer, or a list `[height, width]` |
+| `STAFF_CATEGORY` | `Notový zápis` | the category of the staff regions |
+| `USE_CPU` | `no` | run the model on the CPU |
+
+The staves come from an earlier section, e.g. `LAYOUT_YOLO`. The music export (`user_scripts/export_music.py`) joins the
+systems of a page in the order of the regions, so sort the staves before this section (`REGION_SORTER_SMART` with
+`CATEGORIES = ["Notový zápis"]`): the systems overlap a little, and a sorter after it puts them in the wrong order.
+Known limit: staves are paired by their vertical position only, so systems in two columns side by side are not joined.
+
 ## `REGION_SORTER_SMART`
 
 Orders existing regions from their geometry. It groups overlapping bounding boxes into rows or columns and orders

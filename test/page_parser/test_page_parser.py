@@ -131,6 +131,19 @@ def test_full_pipeline_transformer(parsenet_path, transformer_json, cpu):
     assert texts(layout) == ['a'] * 3
 
 
+def test_lines_of_a_token_model_get_no_confidence(parsenet_path, cpu, tmp_path, caplog):
+    """The lines an OCR with a token_separator reads (music in LMX) keep the separator, so neither the OCR stage nor the
+    final confidence pass tries the per-character confidence, which would fail and warn on every line."""
+    json_path = tiny_models.write_transformer(str(tmp_path), extra={'token_separator': '|'})
+    parser = pp.PageParser(full_config(parsenet_path, json_path, method='pytorch_ocr-transformer'), device=cpu)
+    with caplog.at_level('WARNING'):
+        layout = parser.process_page(PAGE, new_page())
+    lines = list(layout.lines_iterator())
+    assert [line.transcription for line in lines] == ['a'] * 3
+    assert [(line.token_separator, line.transcription_confidence) for line in lines] == [('|', None)] * 3
+    assert 'Unable to calculate confidences' not in caplog.text
+
+
 def test_ocr_on_existing_layout(cpu, ctc_json):
     """OCR-only config (no layout parser) on a layout loaded from PAGE XML."""
     text = '[PAGE_PARSER]\nRUN_LINE_CROPPER = yes\nRUN_OCR = yes\n' + CROPPER.replace('{suffix}', '') + \
