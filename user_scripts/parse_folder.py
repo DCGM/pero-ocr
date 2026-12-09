@@ -264,8 +264,8 @@ def main():
     output_alto_path = get_value_or_none(config, 'PARSE_FOLDER', 'OUTPUT_ALTO_PATH')
     output_render_order = get_value_or_none(config, 'PARSE_FOLDER', 'OUTPUT_RENDER_ORDER', True)
 
-    if not page_parser.provides_ctc_logits and not input_logit_path and output_alto_path:
-        logging.error('ALTO export requires CTC OCR or input logits for word alignment')
+    if not page_parser.provides_logits and not input_logit_path and output_alto_path:
+        logging.error('ALTO export requires an OCR stage or input logits for word alignment')
         sys.exit(2)
 
     if not page_parser.provides_logits and output_logit_path:

@@ -100,11 +100,11 @@ ALTO is what libraries and digitization systems take; unlike PAGE XML it has wor
   line's text to the line's logits (`pero_ocr/core/force_alignment.py`): the logits say where along the line each
   character was seen. `WC` is the word's confidence.
 - **Words need logits tied to positions in the line**, as a CTC model gives. A transformer's logits belong to its
-  decoding steps instead, so its words have no reliable positions; placing the words of a transformer's text needs
-  the logits of a CTC model with the same characters, which pero-ocr does not combine by itself. When the text cannot be aligned (no logits, or text
-  the logits cannot explain), the words are spread evenly over the line with a warning.
-- `parse-folder` requires a CTC OCR stage or input logits for ALTO export. Supply CTC logits for positional
-  alignment when exporting from stored logits.
+  decoding steps instead: aligned the same way, its rows are spread over the line, so a word is placed by its
+  position in the text, not in the image (#103). Placing the words of a transformer's text in the image needs the
+  logits of a CTC model with the same characters, which pero-ocr does not combine yet (#108). When the text cannot be
+  aligned (no logits, or text the logits cannot explain), the words are spread evenly over the line with a warning.
+- `parse-folder` exports ALTO when the pipeline has an OCR stage or reads input logits (`--input-logit-path`).
 - **Hyphenation.** A word broken at the end of a line (ending with a character from `word_splitters`, `-` by default)
   gets the whole word in `SUBS_CONTENT` on both parts (`SUBS_TYPE` `HypPart1` and `HypPart2`). `parse-folder` does
   this only with `--word-splitters` (#96).

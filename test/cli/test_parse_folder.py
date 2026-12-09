@@ -485,8 +485,10 @@ def test_redecoding_stored_logits_without_images(full_run, tmp_path):
         assert [line.transcription for line in layout.lines_iterator()] == text
 
 
-def test_transformer_engine_refuses_alto_without_ctc_logits(full_run, tmp_path):
+def test_transformer_engine_exports_alto(full_run, tmp_path):
+    """A transformer-only pipeline writes ALTO; its words are placed by their position in the text (#103)."""
     _, _, images, _, _ = full_run
     config = write_engine(str(tmp_path / 'engine'), transformer=True)
     result = run('-c', config, '-i', images, '--output-alto-path', str(tmp_path / 'alto'))
-    assert result.returncode == 2
+    assert result.returncode == 0, result.stderr
+    assert sorted(os.listdir(tmp_path / 'alto')) == sorted(name + '.xml' for name in PAGES)
