@@ -37,6 +37,8 @@ def test_transcription_confidence_from_characters():
     assert ce.get_transcription_confidence_from_characters(np.array([1.0, 1.0])) == pytest.approx(1.0)
     low = ce.get_transcription_confidence_from_characters(np.array([1.0, 0.2, 1.0]))
     assert 0.2 < low < 1.0
+    lowest = ce.get_transcription_confidence_from_characters(np.array([1.0, 0.2, 1.0]), quantile=0.0)
+    assert lowest == pytest.approx(0.2)
 
 
 def test_word_confidence_from_characters():

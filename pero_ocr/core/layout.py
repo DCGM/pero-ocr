@@ -18,6 +18,7 @@ from pero_ocr.core.crop_engine import EngineLineCropper
 from pero_ocr.core.force_alignment import align_text
 from pero_ocr.core.confidence_estimation import (get_character_confidences, get_transcription_confidence,
                                                  get_transcription_confidence_from_characters,
+                                                 global_confidence_quantile,
                                                  get_word_confidence_from_characters,
                                                  get_page_confidence_from_transcription_confidences)
 from pero_ocr.core.arabic_helper import ArabicHelper
@@ -58,7 +59,9 @@ class TextLine(object):
                  character_confidences: Optional[List[Num]] = None,
                  transcription_confidence: Optional[Num] = None,
                  index: Optional[int] = None,
-                 category: Optional[str] = None):
+                 category: Optional[str] = None,
+                 token_separator: Optional[str] = None,
+                 confidence_quantile: float = global_confidence_quantile):
         self.id = id
         self.index = index
         self.baseline = baseline
@@ -72,6 +75,8 @@ class TextLine(object):
         self.character_confidences = character_confidences
         self.transcription_confidence = transcription_confidence
         self.category = category
+        self.token_separator = token_separator
+        self.confidence_quantile = confidence_quantile
 
     def get_dense_logits(self, zero_logit_value: int = -80):
         dense_logits = self.logits.toarray()
@@ -101,7 +106,8 @@ class TextLine(object):
             self.character_confidences = None
 
         if self.character_confidences is not None:
-            self.transcription_confidence = get_transcription_confidence_from_characters(self.character_confidences)
+            self.transcription_confidence = get_transcription_confidence_from_characters(
+                self.character_confidences, quantile=self.confidence_quantile)
         else:
             self.transcription_confidence = default_transcription_confidence
 
@@ -250,8 +256,15 @@ class TextLine(object):
 
         blank_idx = self.logits.shape[1] - 1
 
+        if not self.token_separator:
+            symbols = self.transcription
+        elif self.transcription:
+            symbols = self.transcription.split(self.token_separator)
+        else:
+            symbols = []
+
         labels = []
-        for item in self.transcription:
+        for item in symbols:
             if item in char_to_num.keys():
                 if char_to_num[item] >= blank_idx:
                     labels.append(0)

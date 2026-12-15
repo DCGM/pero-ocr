@@ -72,8 +72,8 @@ The configuration is read with Python's `configparser`:
 - **Model files**: a model runs on a GPU from the file `MODEL_PATH`, `LM` or the OCR json's `checkpoint` names (its GPU
   version), on the CPU from that name with `.cpu` appended (its CPU version), and from nothing else: a model without the
   version for its device fails with an error that says so, a name ending with `.cpu` is refused. An export that runs on
-  both devices is delivered under both names (a copy or a hard link). `LAYOUT_YOLO` is the exception: one file for both
-  devices (`pero_ocr/utils/paths.py`).
+  both devices is delivered under both names (a copy or a hard link). The YOLO detectors of `LAYOUT_YOLO` and
+  `PIANOFORM_MERGER` are the exception: one file for both devices (`pero_ocr/utils/paths.py`).
 - **`CATEGORIES`** limits a section to the lines (or regions) of those categories; not set, or empty, means all. A line
   without a category passes every filter: it was not classified, so every section handles it.
 
