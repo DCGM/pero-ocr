@@ -57,6 +57,14 @@ def test_each_format_in_its_own_folder_from_one_conversion(tmp_path, monkeypatch
     assert len(conversions) == 1
 
 
+def test_the_page_keeps_its_regions(tmp_path):
+    """parse-folder writes the line crops and the transcriptions from the page after its music."""
+    layout = build_pianoform_layout()
+    region_ids = [region.id for region in layout.regions]
+    export(layout, tmp_path)
+    assert [region.id for region in layout.regions] == region_ids
+
+
 def test_a_system_that_cannot_be_converted_is_skipped_with_a_warning(tmp_path, caplog):
     with caplog.at_level(logging.WARNING):
         export(build_pianoform_layout(), tmp_path, midi=False)
@@ -64,17 +72,19 @@ def test_a_system_that_cannot_be_converted_is_skipped_with_a_warning(tmp_path, c
     assert len(measures(tmp_path)) == 2
 
 
-def test_staves_without_a_transcription_are_left_out_quietly(tmp_path, capsys):
-    """The staff export finds nothing to export, the page still has music: no "No music lines found" warning."""
-    export(build_pianoform_layout(), tmp_path)
-    assert 'No music lines found' not in capsys.readouterr().out
+def test_staves_without_a_transcription_are_left_out_quietly(tmp_path, caplog):
+    """The staff export finds nothing to export, the page still has music: no "No music lines found" message."""
+    with caplog.at_level(logging.INFO, logger=music_exporter.logger.name):
+        export(build_pianoform_layout(), tmp_path)
+    assert 'No music lines found' not in caplog.text
 
 
-def test_no_score_when_no_system_can_be_converted(tmp_path, capsys):
+def test_no_score_when_no_system_can_be_converted(tmp_path, caplog):
     layout = build_pianoform_layout()
     layout.regions = [region for region in layout.regions if region.id in ('r002', 'r004')]
-    assert export(layout, tmp_path) == []
-    assert 'No music lines found in page.' in capsys.readouterr().out
+    with caplog.at_level(logging.INFO, logger=music_exporter.logger.name):
+        assert export(layout, tmp_path) == []
+    assert 'No music lines found in page.' in caplog.text
 
 
 def test_a_score_music21_cannot_read_still_gets_its_musicxml(tmp_path, monkeypatch, caplog):

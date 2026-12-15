@@ -1,7 +1,8 @@
 # README.md
 
 This folder contains scripts for exporting transcribed musical pages.
-CLI tool with documentation is in `user_scripts/export_music.py`.
+CLI tool with documentation is in `user_scripts/export_music.py`;
+`parse-folder` exports music with `--output-musicxml-path` and `--output-midi-path`.
 Main functionality is in `music_exporter.py`: `MusicPageExporter` exports a page,
 `MusicLinesExporter` the transcription files of `export_music.py -f`.
 

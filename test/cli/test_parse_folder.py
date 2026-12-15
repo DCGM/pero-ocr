@@ -1,6 +1,7 @@
 """End-to-end runs of user_scripts/parse_folder.py with tiny models on CPU."""
 import os
 import pickle
+import shutil
 import subprocess
 import sys
 
@@ -12,6 +13,7 @@ from pero_ocr.core.layout import PageLayout
 from test import tiny_models
 from test.conftest import REPO_DIR
 from test.io.consistency.golden_io import golden_io_path
+from test.io.reference_layout import build_pianoform_layout
 import numpy as np
 
 from test.synthetic import draw_text
@@ -492,3 +494,41 @@ def test_transformer_engine_exports_alto(full_run, tmp_path):
     result = run('-c', config, '-i', images, '--output-alto-path', str(tmp_path / 'alto'))
     assert result.returncode == 0, result.stderr
     assert sorted(os.listdir(tmp_path / 'alto')) == sorted(name + '.xml' for name in PAGES)
+
+
+def write_music_pages(directory, text_page):
+    """PAGE XML of a page of piano systems read as LMX, under an ID with a dot, and of a page of text."""
+    os.makedirs(directory, exist_ok=True)
+    build_pianoform_layout().to_pagexml(os.path.join(directory, 'score.1.xml'))
+    shutil.copy(text_page, os.path.join(directory, 'page_a.xml'))
+    return directory
+
+
+def no_stages_config(directory):
+    path = os.path.join(directory, 'none.ini')
+    with open(path, 'w') as f:
+        f.write('[PAGE_PARSER]\n')
+    return path
+
+
+def test_music_export(full_run, tmp_path):
+    """Each format in its own folder, named by the page ID; a page without music gives no file and no error."""
+    _, _, _, out, _ = full_run
+    pages = write_music_pages(str(tmp_path / 'pages'), os.path.join(out['xml'], 'page_a.xml'))
+    result = run('-c', no_stages_config(str(tmp_path)), '-x', pages,
+                 '--output-musicxml-path', str(tmp_path / 'musicxml'), '--output-midi-path', str(tmp_path / 'midi'))
+    assert result.returncode == 0, result.stderr
+    assert 'ERROR: Failed to process file' not in result.stdout, result.stdout
+    assert os.listdir(tmp_path / 'musicxml') == ['score.1.pianoform.musicxml']
+    assert os.listdir(tmp_path / 'midi') == ['score.1.pianoform.mid']
+
+
+def test_skip_processed_still_exports_music(full_run, tmp_path):
+    """-s does not look for music files, since a page without music has none: such a run processes every page."""
+    _, _, _, out, _ = full_run
+    pages = write_music_pages(str(tmp_path / 'pages'), os.path.join(out['xml'], 'page_a.xml'))
+    shutil.copytree(pages, tmp_path / 'xml')
+    result = run('-c', no_stages_config(str(tmp_path)), '-x', pages, '--output-xml-path', str(tmp_path / 'xml'),
+                 '--output-musicxml-path', str(tmp_path / 'musicxml'), '-s')
+    assert result.returncode == 0, result.stderr
+    assert os.listdir(tmp_path / 'musicxml') == ['score.1.pianoform.musicxml']

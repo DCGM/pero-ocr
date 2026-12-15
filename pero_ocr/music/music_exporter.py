@@ -1,4 +1,5 @@
 from __future__ import annotations
+import copy
 import sys
 import os
 import re
@@ -42,10 +43,11 @@ class MusicPageExporter:
 
         has_piano_score = self.export_pianoform_systems(page_layout, file_id)
 
-        page_layout, _ = split_page_layout_by_categories(page_layout, self.categories)
+        # The split takes the regions out of the layout it is given; the caller's page keeps them.
+        page_layout, _ = split_page_layout_by_categories(copy.copy(page_layout), self.categories)
         parts = self.regions_to_parts(page_layout.regions)
         if not parts and not has_piano_score:
-            print('Warning: No music lines found in page.')
+            logger.info('No music lines found in page.')
         if not parts:
             return
 

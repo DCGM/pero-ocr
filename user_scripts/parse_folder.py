@@ -27,7 +27,7 @@ def parse_arguments():
     parser.add_argument('-c', '--config', required=True, help='Path to input config file.')
     parser.add_argument('-s', '--skip-processed', action='store_true', required=False,
                         help='Skip pages with all requested PAGE XML, ALTO, logits and renders present. '
-                             'Runs exporting crops or a combined transcription list process every page.')
+                             'Runs exporting crops, music or a combined transcription list process every page.')
     parser.add_argument('-i', '--input-image-path', help='')
     parser.add_argument('-x', '--input-xml-path', help='')
     parser.add_argument('--input-logit-path', help='')
@@ -43,6 +43,9 @@ def parse_arguments():
     parser.add_argument('--output-logit-path', help='')
     parser.add_argument('--output-alto-path', help='')
     parser.add_argument('--output-transcriptions-file-path', help='')
+    parser.add_argument('--output-musicxml-path', help='Write the music of the pages read by a music model as '
+                                                     'MusicXML.')
+    parser.add_argument('--output-midi-path', help='Write the music of the pages read by a music model as MIDI.')
     parser.add_argument('--skipp-missing-xml', action='store_true', help='Skipp images which have missing xml.')
 
     parser.add_argument('--word-splitters', default=None, type=str, help='Word splitters for ALTO XML export.')
@@ -130,7 +133,7 @@ def write_line_crops(path, crops):
 class Computator:
     def __init__(self, page_parser, input_image_path, input_xml_path, input_logit_path, output_render_path,
                  output_render_category, output_logit_path, output_alto_path, output_xml_path, output_line_path, output_render_order,
-                 word_splitters=None, export_transcriptions=False):
+                 word_splitters=None, export_transcriptions=False, music_exporter=None):
         self.page_parser = page_parser
         self.input_image_path = input_image_path
         self.input_xml_path = input_xml_path
@@ -144,6 +147,7 @@ class Computator:
         self.output_render_order = output_render_order
         self.word_splitters = word_splitters
         self.export_transcriptions = export_transcriptions
+        self.music_exporter = music_exporter
 
     def __call__(self, image_file_name, file_id, index, ids_count):
         print(f"Processing {file_id}")
@@ -186,6 +190,9 @@ class Computator:
             if self.output_alto_path is not None:
                 with atomic_output(Path(self.output_alto_path) / f'{file_id}.xml') as filename:
                     page_layout.to_altoxml(filename, word_splitters=self.word_splitters)
+
+            if self.music_exporter is not None:
+                self.music_exporter.export_page_layout(page_layout, file_id)
 
             if self.output_line_path is not None:
                 crops = {f'{file_id}-{line.id}.jpg': line.crop for line in page_layout.lines_iterator()
@@ -243,6 +250,10 @@ def main():
         config['PARSE_FOLDER']['OUTPUT_LOGIT_PATH'] = args.output_logit_path
     if args.output_alto_path is not None:
         config['PARSE_FOLDER']['OUTPUT_ALTO_PATH'] = args.output_alto_path
+    if args.output_musicxml_path is not None:
+        config['PARSE_FOLDER']['OUTPUT_MUSICXML_PATH'] = args.output_musicxml_path
+    if args.output_midi_path is not None:
+        config['PARSE_FOLDER']['OUTPUT_MIDI_PATH'] = args.output_midi_path
 
     setup_logging(config['PARSE_FOLDER'])
     logger = logging.getLogger()
@@ -263,6 +274,9 @@ def main():
     output_logit_path = get_value_or_none(config, 'PARSE_FOLDER', 'OUTPUT_LOGIT_PATH')
     output_alto_path = get_value_or_none(config, 'PARSE_FOLDER', 'OUTPUT_ALTO_PATH')
     output_render_order = get_value_or_none(config, 'PARSE_FOLDER', 'OUTPUT_RENDER_ORDER', True)
+    output_musicxml_path = get_value_or_none(config, 'PARSE_FOLDER', 'OUTPUT_MUSICXML_PATH')
+    output_midi_path = get_value_or_none(config, 'PARSE_FOLDER', 'OUTPUT_MIDI_PATH')
+    export_music = output_musicxml_path is not None or output_midi_path is not None
 
     if not page_parser.provides_logits and not input_logit_path and output_alto_path:
         logging.error('ALTO export requires an OCR stage or input logits for word alignment')
@@ -316,7 +330,7 @@ def main():
         images_to_process = filtered_images_to_process
 
     transcription_output = args.output_transcriptions_file_path
-    if args.skip_processed and output_line_path is None and transcription_output is None:
+    if args.skip_processed and output_line_path is None and transcription_output is None and not export_music:
         page_outputs = [(Path(path), suffix) for path, suffix in (
             (output_xml_path, '.xml'), (output_alto_path, '.xml'),
             (output_logit_path, '.logits'), (output_render_path, '.jpg'),
@@ -336,10 +350,17 @@ def main():
 
     word_splitters = set(list(args.word_splitters)) if args.word_splitters else None
 
+    music_exporter = None
+    if export_music:
+        # Imported only here: music21 takes long to import.
+        from pero_ocr.music.music_exporter import MusicPageExporter
+        music_exporter = MusicPageExporter(musicxml_folder=output_musicxml_path, midi_folder=output_midi_path)
+
     computator = Computator(page_parser, input_image_path, input_xml_path, input_logit_path, output_render_path,
                             output_render_category, output_logit_path, output_alto_path, output_xml_path,
                             output_line_path, output_render_order, word_splitters=word_splitters,
-                            export_transcriptions=transcription_output is not None)
+                            export_transcriptions=transcription_output is not None,
+                            music_exporter=music_exporter)
 
     t_start = time.time()
     tasks = [(image, page_id, index, len(ids_to_process))
