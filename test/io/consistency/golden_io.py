@@ -62,7 +62,7 @@ def _pianoform_musicxml(build):
     """The piano score MusicPageExporter writes for the pianoform regions of a page, as export_music.py -M does."""
     def produce():
         with tempfile.TemporaryDirectory() as tmp:
-            MusicPageExporter(output_folder=tmp, export_musicxml=True).export_page_layout(build(), file_id='page')
+            MusicPageExporter(musicxml_folder=tmp).export_page_layout(build(), 'page')
             with open(os.path.join(tmp, 'page.pianoform.musicxml'), encoding='utf-8') as f:
                 return f.read()
     return produce

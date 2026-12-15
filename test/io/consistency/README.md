@@ -38,7 +38,7 @@ The files are grouped by format and named `<page>.<variant>.<extension>`:
 | `reference_page.bytes.logits` | `save_logits_bytes()` (pickle protocol 5) |
 | `edge_page.bytes.logits` | `save_logits_bytes()` of the edge-case page |
 | **`music/`** | |
-| `pianoform_page.pianoform.musicxml` | `MusicPageExporter(export_musicxml=True).export_page_layout()`; this is what `export_music.py -M` writes for piano systems. MIDI is not kept: music21 writes it differently from release to release |
+| `pianoform_page.pianoform.musicxml` | `MusicPageExporter(musicxml_folder=...).export_page_layout()`; this is what `export_music.py -M` writes for piano systems. MIDI is not kept: music21 writes it differently from release to release |
 | `generated_with.json` | the commit and library versions that produced the files |
 | `regenerate.py` | recreates all of the above |
 

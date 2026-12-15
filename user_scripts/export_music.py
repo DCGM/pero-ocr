@@ -3,10 +3,7 @@
 """Script to take output of pero-ocr with musical transcriptions and export it to musicxml and MIDI formats.
 
 INPUTS:
-- PageLayout
-    - INPUT options:
-        - PageLayout object using `ExportMusicPage.__call__()` method
-        - XML PageLayout (exported directly from pero-ocr engine) using `--input-xml-path` argument
+- XML PageLayout (exported directly from pero-ocr engine) using `--input-xml-path` argument
     - Represents one whole page of musical notation transcribed by pero-ocr engine
     - OUTPUT options:
         - One musicxml file for the page
@@ -21,11 +18,15 @@ Author: Vojtěch Vlach
 Contact: xvlach22@vutbr.cz
 """
 
+import os
 import sys
 import argparse
+import logging
 import time
 
-from pero_ocr.music.music_exporter import MusicPageExporter
+from pero_ocr.core.layout import PageLayout
+from pero_ocr.music.music_exporter import MusicLinesExporter, MusicPageExporter
+from pero_ocr.music.output_translator import OutputTranslator
 
 
 def parseargs():
@@ -67,15 +68,25 @@ def main():
     """Main function for simple testing"""
     args = parseargs()
 
+    if args.verbose:
+        logging.basicConfig(level=logging.DEBUG, format='[%(levelname)-s]  \t- %(message)s')
+    else:
+        logging.basicConfig(level=logging.INFO, format='[%(levelname)-s]\t- %(message)s')
+
     start = time.time()
-    MusicPageExporter(
-        input_xml_path=args.input_xml_path,
-        input_transcription_files=args.input_transcription_files,
-        translator_path=args.translator_path,
-        output_folder=args.output_folder,
-        export_midi=args.export_midi,
-        export_musicxml=args.export_musicxml,
-        verbose=args.verbose)()
+    translator = OutputTranslator(filename=args.translator_path) if args.translator_path else None
+
+    if args.input_transcription_files:
+        MusicLinesExporter(input_files=args.input_transcription_files, output_folder=args.output_folder,
+                           translator=translator, verbose=args.verbose)()
+
+    if args.input_xml_path:
+        musicxml_folder = args.output_folder if args.export_musicxml else None
+        midi_folder = args.output_folder if args.export_midi else None
+        exporter = MusicPageExporter(musicxml_folder=musicxml_folder, midi_folder=midi_folder, translator=translator)
+        file_name = os.path.basename(args.input_xml_path)
+        page_id, _ = os.path.splitext(file_name)
+        exporter.export_page_layout(PageLayout(file=args.input_xml_path), page_id)
 
     end = time.time()
     print(f'Total time: {end - start:.2f} s')

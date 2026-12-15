@@ -12,8 +12,9 @@ from test.io.reference_layout import build_pianoform_layout
 
 
 def export(layout, directory, midi=True, musicxml=True):
-    MusicPageExporter(output_folder=str(directory), export_midi=midi, export_musicxml=musicxml) \
-        .export_page_layout(layout, file_id='page')
+    musicxml_folder = str(directory) if musicxml else None
+    midi_folder = str(directory) if midi else None
+    MusicPageExporter(musicxml_folder=musicxml_folder, midi_folder=midi_folder).export_page_layout(layout, 'page')
     return sorted(os.listdir(directory))
 
 
@@ -36,6 +37,24 @@ def test_the_systems_of_a_page_become_one_score(tmp_path):
 def test_only_the_formats_asked_for_are_written(tmp_path):
     assert export(build_pianoform_layout(), tmp_path / 'xml', midi=False) == ['page.pianoform.musicxml']
     assert export(build_pianoform_layout(), tmp_path / 'midi', musicxml=False) == ['page.pianoform.mid']
+
+
+def test_each_format_in_its_own_folder_from_one_conversion(tmp_path, monkeypatch):
+    """MusicXML and MIDI in folders of their own, from one conversion of the LMX, named by the whole page ID, dots
+    included."""
+    conversions = []
+    convert = music_exporter.lmx_systems_to_musicxml
+
+    def counted_convert(systems):
+        conversions.append(systems)
+        return convert(systems)
+    monkeypatch.setattr(music_exporter, 'lmx_systems_to_musicxml', counted_convert)
+
+    exporter = MusicPageExporter(musicxml_folder=str(tmp_path / 'musicxml'), midi_folder=str(tmp_path / 'midi'))
+    exporter.export_page_layout(build_pianoform_layout(), file_id='page.1')
+    assert os.listdir(tmp_path / 'musicxml') == ['page.1.pianoform.musicxml']
+    assert os.listdir(tmp_path / 'midi') == ['page.1.pianoform.mid']
+    assert len(conversions) == 1
 
 
 def test_a_system_that_cannot_be_converted_is_skipped_with_a_warning(tmp_path, caplog):
