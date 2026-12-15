@@ -9,6 +9,7 @@ import torch
 
 from .softmax import softmax
 
+from pero_ocr.core.confidence_estimation import global_confidence_quantile
 from pero_ocr.sequence_alignment import levenshtein_distance
 from pero_ocr.utils.paths import compose_path
 from pero_ocr.music.output_translator import OutputTranslator
@@ -25,6 +26,11 @@ class BaseEngineLineOCR(object):
         self.checkpoint = compose_path(self.config['checkpoint'], dirname(json_def))  # relative to the json
 
         self.characters = tuple(self.config['characters'])
+        self.token_separator = ''
+
+        self.confidence_quantile = float(self.config.get('confidence_quantile', global_confidence_quantile))
+        if not 0 <= self.confidence_quantile <= 1:
+            raise ValueError(f'confidence_quantile must be between 0 and 1, got {self.confidence_quantile}.')
 
         self.output_substitution = None
         if 'output_substitution_table' in self.config:

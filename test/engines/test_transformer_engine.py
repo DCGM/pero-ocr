@@ -86,6 +86,15 @@ def test_decoding_without_end_token_is_bounded(tmp_path, cpu):
 def test_json_defaults(engine):
     assert engine.max_decoded_seq_length == 210
     assert engine.token_separator == '' and engine.prefix_inds == []
+    assert engine.confidence_quantile == pytest.approx(0.33)
+
+
+def test_confidence_quantile_from_the_json(tmp_path, cpu):
+    json_path = tiny_models.write_transformer(str(tmp_path / 'ok'), extra={'confidence_quantile': 0.01})
+    assert TransformerEngineLineOCR(json_path, cpu).confidence_quantile == pytest.approx(0.01)
+    json_path = tiny_models.write_transformer(str(tmp_path / 'bad'), extra={'confidence_quantile': 1.5})
+    with pytest.raises(ValueError, match='between 0 and 1'):
+        TransformerEngineLineOCR(json_path, cpu)
 
 
 def test_max_decoded_seq_length_from_the_json(tmp_path, cpu):

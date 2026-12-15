@@ -79,10 +79,11 @@ def get_page_confidence_from_transcription_confidences(transcription_confidences
     return np.quantile(transcription_confidences, global_confidence_quantile)
 
 
-def get_transcription_confidence_from_characters(character_confidences) -> float:
+def get_transcription_confidence_from_characters(character_confidences,
+                                                 quantile: float = global_confidence_quantile) -> float:
     if len(character_confidences) == 0:
         return 0
-    return np.quantile(character_confidences, global_confidence_quantile)
+    return np.quantile(character_confidences, quantile)
 
 
 def get_transcription_confidence(line, labels=None, aligned_letters=None, log_probs=None):

@@ -64,7 +64,7 @@ def test_a_transformer_passes(tmp_path, capsys):
 def test_a_transformer_of_tokens_passes(tmp_path, capsys):
     """The json keys of a model of tokens (music in LMX) are known, and decode_step gets its prefix tokens first."""
     json_path = tiny_models.write_transformer(str(tmp_path / 'tr'), extra={
-        'token_separator': ' ', 'prefix_tokens': ['d'], 'max_decoded_seq_length': 300})
+        'token_separator': ' ', 'prefix_tokens': ['d'], 'max_decoded_seq_length': 300, 'confidence_quantile': 0.01})
     ok, out = run(json_path, capsys, method='transformer')
     assert ok, out
     assert 'FAIL' not in out and 'WARN' not in out

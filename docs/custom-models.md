@@ -132,7 +132,8 @@ afterwards. See the [OCR model JSON reference](../pero_ocr/ocr_engine/README.md#
   dropped and is read back as -80 (#141). A log-probability of a certain character is exactly 0.0, so return the raw
   scores.
 - The line confidence is computed from the logits (`pero_ocr/core/confidence_estimation.py`), so a model whose scores
-  are well calibrated gives useful confidences.
+  are well calibrated gives useful confidences. It is a quantile of the confidences of the line's characters, `0.33`
+  unless the json sets `confidence_quantile`; a lower one follows the least certain characters.
 
 ## A CTC model
 
@@ -185,8 +186,9 @@ Two more keys of the json serve models trained differently from pero-ocr's own:
   direction tokens the model was trained with; exported models only.
 - `token_separator`: for a model whose symbols are tokens of several characters (music in LMX), the text joins them
   with this separator, so that the tokens can be told apart; it must not be empty and must not occur in any symbol of
-  `characters`, or the text cannot be split back into its tokens. Such a model cannot set `max_line_width`: the parts
-  of a split line are joined where their texts overlap character by character, which can cut a token apart.
+  `characters`, or the text cannot be split back into its tokens. The confidences are then computed per token. Such
+  a model cannot set `max_line_width`: the parts of a split line are joined where their texts overlap character by
+  character, which can cut a token apart.
 
 The module must have at least one parameter or buffer, from which pero-ocr takes the dtype.
 
