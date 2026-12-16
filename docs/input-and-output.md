@@ -20,7 +20,7 @@ and write ALTO.
 | line images | | yes | `--output-line-path` | `line.crop` |
 | text of all lines | | yes | `--output-transcriptions-file-path` | |
 | two-layer PDF | | yes | `user_scripts/produce_2layer_pdf.py` | `pero_ocr/document_ocr/pdf_production.py` |
-| music (MusicXML, MIDI) | | yes | `user_scripts/export_music.py` | `pero_ocr/music/` |
+| music (MusicXML, MIDI) | | yes | `--output-musicxml-path`, `--output-midi-path`; `user_scripts/export_music.py` | `pero_ocr/music/` |
 
 Coordinates are in pixels of the page image, `x` to the right and `y` down. Every page has an ID: with `parse-folder`
 the file name without its extension (`page_001` for `page_001.jpg`), which also names its output files. Regions and
@@ -159,15 +159,21 @@ A `.logits` file is a Python pickle of a dictionary:
   <text>` for every line with text, which pairs with the line images.
 - **Two-layer PDF** (`user_scripts/produce_2layer_pdf.py`): the page image with the recognized text as an invisible,
   searchable layer, made from the image and its PAGE XML.
-- **Music** (`user_scripts/export_music.py`, `pero_ocr/music/`): pages recognized by a music model, exported to
-  MusicXML and MIDI.
+- **Music** (`--output-musicxml-path`, `--output-midi-path`, or `user_scripts/export_music.py` from PAGE XML;
+  `pero_ocr/music/`): pages recognized by a music model, exported to MusicXML and MIDI; `parse-folder` writes each
+  format into its own folder, and a page without music gives no file. Staves read one by one (category `Notový zápis`)
+  give `<page>.musicxml` and `<page>.mid`, plus a MIDI file per line. Piano systems read as LMX (category `pianoform`,
+  from `PIANOFORM_MERGER`) give one piano score, `<page>.pianoform.musicxml` and `<page>.pianoform.mid`: the measures of
+  the systems one after another in the order of the regions; a system whose LMX cannot be converted is left out with a
+  warning.
 
 ### Resuming `parse-folder`
 
 Rerun the same command with `-s` to retry incomplete pages. PAGE XML, ALTO, logits and rendered pages are written
 individually and checked by their expected filenames. A page may have some outputs even if a later output failed.
-When line crops or a combined transcription list are requested, every selected page is processed again.
-Existing crops may cover only part of a page, and the transcription list is rebuilt from the successful pages.
+When line crops, music or a combined transcription list are requested, every selected page is processed again.
+Existing crops may cover only part of a page, a page without music has no music file to look for, and the
+transcription list is rebuilt from the successful pages.
 
 ## Stability
 

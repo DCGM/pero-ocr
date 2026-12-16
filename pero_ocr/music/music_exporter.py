@@ -1,125 +1,128 @@
 from __future__ import annotations
+import copy
 import sys
 import os
 import re
 import logging
-from typing import List
+from typing import List, Optional
 
 import music21 as music
 
 from pero_ocr.core.layout import PageLayout, RegionLayout, TextLine
 from pero_ocr.layout_engines.layout_helpers import split_page_layout_by_categories
+from pero_ocr.layout_engines.pianoform_systems import PIANOFORM_CATEGORY, STAFF_CATEGORY
+from pero_ocr.music.lmx_exporter import lmx_systems_to_musicxml
 from pero_ocr.music.music_structures import Measure
 from pero_ocr.music.output_translator import OutputTranslator as Translator
 
+logger = logging.getLogger(__name__)
+
 
 class MusicPageExporter:
-    """Take pageLayout XML exported from pero-ocr with transcriptions and re-construct page of musical notation.
+    """Export the music of a page read by a music model: the staves (category Notový zápis) as one score, the piano
+    systems (category pianoform, in LMX) as one piano score. A format is written only when it has a folder.
 
-    For CLI usage see user_scripts/music_exporter.py
+    For the command line see user_scripts/export_music.py and parse-folder.
     """
 
-    def __init__(self, input_xml_path: str = '', input_transcription_files: List[str] = None,
-                 translator_path: str = None, output_folder: str = 'output_page', export_midi: bool = False,
-                 export_musicxml: bool = False, categories: List = None, verbose: bool = False):
-        self.translator_path = translator_path
-        if verbose:
-            logging.basicConfig(level=logging.DEBUG, format='[%(levelname)-s]  \t- %(message)s')
-        else:
-            logging.basicConfig(level=logging.INFO, format='[%(levelname)-s]\t- %(message)s')
-        self.verbose = verbose
+    def __init__(self, musicxml_folder: Optional[str] = None, midi_folder: Optional[str] = None,
+                 translator: Optional[Translator] = None, categories: List = None):
+        self.musicxml_folder = musicxml_folder
+        self.midi_folder = midi_folder
+        if self.musicxml_folder is not None:
+            os.makedirs(self.musicxml_folder, exist_ok=True)
+        if self.midi_folder is not None:
+            os.makedirs(self.midi_folder, exist_ok=True)
 
-        if input_xml_path and not os.path.isfile(input_xml_path):
-            logging.error('No input file of this path was found')
-        self.input_xml_path = input_xml_path
+        self.translator = translator
+        self.categories = categories if categories else [STAFF_CATEGORY]
 
-        self.input_transcription_files = input_transcription_files if input_transcription_files else []
+    def export_page_layout(self, page_layout: PageLayout, file_id: str) -> None:
+        if self.musicxml_folder is None and self.midi_folder is None:
+            return
 
-        if not os.path.exists(output_folder):
-            os.makedirs(output_folder)
-        self.output_folder = output_folder
-        self.export_midi = export_midi
-        self.export_musicxml = export_musicxml
+        has_piano_score = self.export_pianoform_systems(page_layout, file_id)
 
-        self.translator = Translator(filename=self.translator_path) if translator_path else None
-        self.categories = categories if categories else ['Notový zápis']
+        # The split takes the regions out of the layout it is given; the caller's page keeps them.
+        page_layout, _ = split_page_layout_by_categories(copy.copy(page_layout), self.categories)
+        parts = self.regions_to_parts(page_layout.regions)
+        if not parts and not has_piano_score:
+            logger.info('No music lines found in page.')
+        if not parts:
+            return
 
-    def __call__(self, page_layout=None) -> None:
-        if self.input_transcription_files:
-            MusicLinesExporter(input_files=self.input_transcription_files, output_folder=self.output_folder,
-                               translator=self.translator, verbose=self.verbose)()
-        if page_layout:
-            self.process_page(page_layout)
+        music_parts = []
+        for part in parts:
+            music_parts.append(part.encode_to_music21())
 
-        if self.input_xml_path:
-            input_page_layout = PageLayout(file=self.input_xml_path)
-            self.export_page_layout(input_page_layout)
+        # Finalize score creation
+        metadata = music.metadata.Metadata()
+        metadata.title = metadata.composer = ''
+        score = music.stream.Score([metadata] + music_parts)
 
-    def process_page(self, page_layout: PageLayout) -> None:
-        self.export_page_layout(page_layout, page_layout.id)
+        if self.musicxml_folder is not None:
+            output_file = get_output_file(self.musicxml_folder, file_id, 'musicxml')
+            xml = music21_to_musicxml(score)
+            write_to_file(output_file, xml)
 
-    def export_page_layout(self, page_layout: PageLayout, file_id: str = None) -> None:
-        if self.export_musicxml or self.export_midi:
-            page_layout, _ = split_page_layout_by_categories(page_layout, self.categories)
-            parts = self.regions_to_parts(
-                page_layout.regions)
-            if not parts:
-                return
+        if self.midi_folder is not None:
+            self.export_to_midi(score, parts, file_id)
 
-            music_parts = []
-            for part in parts:
-                music_parts.append(part.encode_to_music21())
+    def export_pianoform_systems(self, page_layout: PageLayout, file_id: str) -> bool:
+        """Export the piano systems of the page (LMX transcriptions) as one piano score.
 
-            # Finalize score creation
-            metadata = music.metadata.Metadata()
-            metadata.title = metadata.composer = ''
-            score = music.stream.Score([metadata] + music_parts)
+        Returns False when the page has no system that could be converted.
+        """
+        systems = []
+        for region in page_layout.regions:
+            if region.category != PIANOFORM_CATEGORY:
+                continue
+            for line in region.lines:
+                if line.transcription:
+                    systems.append(line.transcription)
+        if not systems:
+            return False
 
-            if self.export_musicxml:
-                output_file = self.get_output_file(file_id, extension='musicxml')
-                xml = music21_to_musicxml(score)
-                write_to_file(output_file, xml)
+        musicxml = lmx_systems_to_musicxml(systems)
+        if musicxml is None:
+            return False
 
-            if self.export_midi:
-                self.export_to_midi(score, parts, file_id)
+        if self.musicxml_folder is not None:
+            musicxml_path = get_output_file(self.musicxml_folder, file_id, 'pianoform.musicxml')
+            write_to_file(musicxml_path, musicxml)
 
-    def get_output_file(self, file_id: str = None, extension: str = 'musicxml') -> str:
-        base = self.get_output_file_base(file_id)
-        return f'{base}.{extension}'
+        if self.midi_folder is not None:
+            midi_path = get_output_file(self.midi_folder, file_id, 'pianoform.mid')
+            try:
+                score = music.converter.parseData(musicxml, format='musicxml')
+                score.write('midi', midi_path)
+            except Exception as e:
+                logger.warning(f'Pianoform MIDI not written, music21 cannot convert the score: {e}')
+        return True
 
-    def get_output_file_base(self, file_id: str = None) -> str:
-        if not file_id:
-            file_id = os.path.basename(self.input_xml_path)
-            if not file_id:
-                file_id = 'output'
-        name, *_ = re.split(r'\.', file_id)
-        return os.path.join(self.output_folder, f'{name}')
-
-    def export_to_midi(self, score, parts, file_id: str = None):
+    def export_to_midi(self, score, parts, file_id: str):
         # Export whole score to midi
-        output_file = self.get_output_file(file_id, extension='mid')
+        output_file = get_output_file(self.midi_folder, file_id, 'mid')
         score.write("midi", output_file)
 
+        file_base = os.path.join(self.midi_folder, file_id)
         for part in parts:
-            base = self.get_output_file_base(file_id)
-            part.export_to_midi(base)
+            part.export_to_midi(file_base)
 
     def regions_to_parts(self, regions: List[RegionLayout]) -> List[Part]:
-        """Takes a list of regions and splits them to parts."""
+        """Takes a list of regions and splits them to parts, the n-th line of each region to the n-th part."""
         max_parts = max(
             [len(region.get_lines_of_category(self.categories)) for region in regions],
             default=0
         )
-        if max_parts == 0:
-            print('Warning: No music lines found in page.')
-            return []
 
         parts = [Part(self.translator) for _ in range(max_parts)]
         for region in regions:
             for part, line in zip(parts, region.get_lines_of_category(self.categories)):
-                part.add_textline(line)
+                if line.transcription:
+                    part.add_textline(line)
 
-        return parts
+        return [part for part in parts if part.textlines]
 
 
 class MusicLinesExporter:
@@ -326,6 +329,10 @@ def music21_to_musicxml(music_object):
     out_bytes = music.musicxml.m21ToXml.GeneralObjectExporter(music_object).parse()
     out_str = out_bytes.decode('utf-8')
     return out_str.strip()
+
+
+def get_output_file(folder: str, file_id: str, extension: str) -> str:
+    return os.path.join(folder, f'{file_id}.{extension}')
 
 
 def write_to_file(output_file_name, xml):

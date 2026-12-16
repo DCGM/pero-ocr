@@ -25,7 +25,7 @@ import torch  # noqa: E402
 from test.basis import require_basis  # noqa: E402
 from test.io.consistency.golden_io import GOLDEN_IO_FILES, produce  # noqa: E402
 
-FORMAT_DIRS = ['page_xml', 'alto', 'logits']
+FORMAT_DIRS = ['page_xml', 'alto', 'logits', 'music']
 
 
 def write_golden_io_files(directory):

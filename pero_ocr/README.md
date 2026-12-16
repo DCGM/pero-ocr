@@ -17,6 +17,8 @@ The paths are relative to the working directory.
 | `INPUT_LOGIT_PATH` | `--input-logit-path` | the folder of input logits, `<page>.logits` (only with `INPUT_XML_PATH`) |
 | `OUTPUT_XML_PATH` | `--output-xml-path` | write PAGE XML |
 | `OUTPUT_ALTO_PATH` | `--output-alto-path` | write ALTO XML |
+| `OUTPUT_MUSICXML_PATH` | `--output-musicxml-path` | write the [music](../docs/input-and-output.md#other-outputs) of pages read by a music model as MusicXML |
+| `OUTPUT_MIDI_PATH` | `--output-midi-path` | write the [music](../docs/input-and-output.md#other-outputs) of pages read by a music model as MIDI |
 | `OUTPUT_LOGIT_PATH` | `--output-logit-path` | write logits |
 | `OUTPUT_RENDER_PATH` | `--output-render-path` | write the page with its layout drawn on it |
 | `OUTPUT_RENDER_ORDER` | `--output-render-order` | number the regions in reading order in the render; the flag enables this, and omitting it uses the config (default `no`) |
@@ -29,7 +31,7 @@ Only on the command line:
 | option | meaning |
 |---|---|
 | `-c`, `--config` | the engine's `config.ini` (required) |
-| `-s`, `--skip-processed` | skip pages with all requested PAGE XML, ALTO, logits and renders present. Runs exporting crops or a combined transcription list process every page |
+| `-s`, `--skip-processed` | skip pages with all requested PAGE XML, ALTO, logits and renders present. Runs exporting crops, music or a combined transcription list process every page |
 | `--skipp-missing-xml` | with `-x`, skip the images that have no PAGE XML |
 | `--output-transcriptions-file-path` | write the text of every line to one file: `<page>-<line id>.jpg <text>` per line |
 | `--word-splitters` | the characters that mark a word hyphenated at a line end, as one string (e.g. `-`); ALTO then gives both parts the whole word (`SUBS_CONTENT`). Not set: no word is joined (`PageLayout.to_altoxml` itself defaults to `-`) |
@@ -72,8 +74,8 @@ The configuration is read with Python's `configparser`:
 - **Model files**: a model runs on a GPU from the file `MODEL_PATH`, `LM` or the OCR json's `checkpoint` names (its GPU
   version), on the CPU from that name with `.cpu` appended (its CPU version), and from nothing else: a model without the
   version for its device fails with an error that says so, a name ending with `.cpu` is refused. An export that runs on
-  both devices is delivered under both names (a copy or a hard link). `LAYOUT_YOLO` is the exception: one file for both
-  devices (`pero_ocr/utils/paths.py`).
+  both devices is delivered under both names (a copy or a hard link). The YOLO detectors of `LAYOUT_YOLO` and
+  `PIANOFORM_MERGER` are the exception: one file for both devices (`pero_ocr/utils/paths.py`).
 - **`CATEGORIES`** limits a section to the lines (or regions) of those categories; not set, or empty, means all. A line
   without a category passes every filter: it was not classified, so every section handles it.
 

@@ -74,6 +74,34 @@ def test_calculate_confidences_without_logits():
     assert line.transcription_confidence is None
 
 
+TOKEN_PROBABILITIES = np.array([[0.9, 0.05, 0.03, 0.02],
+                                [0.2, 0.6, 0.1, 0.1]])
+
+
+def token_line(**kwargs):
+    """A line of a token model (an OCR json's token_separator, e.g. music in LMX): two tokens, a row of logits each."""
+    return TextLine(id='l1', transcription='measure clef:G2', logits=sparse.csc_matrix(np.log(TOKEN_PROBABILITIES)),
+                    characters=['measure', 'clef:G2', '\u200B', ''], token_separator=' ', **kwargs)
+
+
+def test_lines_of_tokens_get_a_confidence_per_token(caplog):
+    """Each token gets the probability of its row of logits, not one confidence per character of the text."""
+    line = token_line()
+    with caplog.at_level('WARNING'):
+        line.calculate_confidences()
+    np.testing.assert_allclose(line.character_confidences, [0.9, 0.6])
+    assert line.transcription_confidence == pytest.approx(np.quantile([0.9, 0.6], 0.33))
+    assert caplog.records == []
+
+
+def test_the_quantile_of_the_line_confidence():
+    """The line confidence is a quantile of the symbol confidences: 0.33 unless the OCR json sets
+    confidence_quantile; a low one follows the least certain symbols."""
+    line = token_line(confidence_quantile=0.0)
+    line.calculate_confidences()
+    assert line.transcription_confidence == pytest.approx(0.6)
+
+
 def test_calculate_confidences(layout):
     line = layout.regions[0].lines[0]
     assert len(line.character_confidences) == len(line.transcription)
