@@ -349,12 +349,11 @@ def compare_annotated(a, b, refs):
     out = {}
     for line_id, entries in refs.items():
         ta, tb = (a.get(line_id) or ('', ''))[0], (b.get(line_id) or ('', ''))[0]
-        ref = entries[0][1]
+        ref, mref = entries[0][1].accurate, entries[0][1].modern
         one = dict(ann_lines=1, ann_lines_changed=int(ta != tb), ann_ref_chars=len(ref),
                    ann_edits=Levenshtein.distance(ta, tb), ann_errors_base=Levenshtein.distance(clean(ta), ref),
                    ann_errors_new=Levenshtein.distance(clean(tb), ref))
-        # the modernized CER (as score.py): both texts by the modern German rules, long s and s alike
-        mref = modernize(ref)
+        # the modernized CER (as score.py): old letters and signs united in both texts, long s and s alike
         one.update(ann_ref_chars_modern=len(mref),
                    ann_errors_modern_base=Levenshtein.distance(modernize(clean(ta)), mref),
                    ann_errors_modern_new=Levenshtein.distance(modernize(clean(tb)), mref))

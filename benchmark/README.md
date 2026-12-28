@@ -45,14 +45,20 @@ A benchmark
 <benchmark>/
   images/<page>.<ext>    the page images
   page_xml/<page>.xml    the input layout: the croppers crop its lines
-  test_lists/            optional: the references for score.py (not read by infer.py): <name>.test_list, one row per
-                         text line
+  test_lines.tsv         optional, with test_lists/: the references for score.py (not read by infer.py), one row per
+                         text line: its name, page and texts
+  test_lists/            optional: the names of the lines of a test list, <name>.txt, one row per text line
+  page_content.tsv       optional: the language and script of every page of the test lists, for the scores by them
   page_lists/            optional: the pages of a test list, <name>.page_list, one row per page: a registry restricts
                          a run evaluated on a test list to the page list of the same name
   metadata.tsv           optional: where each page comes from (read by neither script)
 ```
 
-A page is named by its file name. A test list has one line per row, `<page>-<line_id>.jpg <reference text>`.
+A page is named by its file name. `test_lines.tsv` and `page_content.tsv` are tab separated, their first row names the
+columns. `test_lines.tsv` has `line` (`<page_id>-<line_id>.jpg`), `page_id`, `accurate` (the text as it is in the image)
+and `modern` (the same with old letters and signs united), `page_content.tsv` has `page_id`, `language` and `script`;
+other columns are not read. The page of a line is its `page_id`, it is never taken from the name of the line. The texts
+are only in `test_lines.tsv`, a test list has only names of lines.
 
 Only the pages are required. `infer.py` reads a page list only where the registry names one, and runs on every page
 otherwise. `score.py` scores only on test lists: a benchmark without them has nothing to score. `consistency.py` uses
@@ -219,7 +225,7 @@ The records of a commit (a free run's folder has the same structure, plus `<benc
     DECODER/<lm>@<ocr>@<cropper>/     lines/, page_xml/, alto/ and/or page_xml.1in<N>/, alto.1in<N>/
     logs/                             <unit>.log: every attempt of a unit appended, between a start and an end line
                                       (a start line without an end line: that attempt was killed or stopped)
-    score/                            cer.tsv, report.md
+    score/                            cer.tsv, cer_by_content.tsv, report.md
       lines/<OCR|DECODER>/<unit>/     <test list>.txt: the unit's output on the lines of the test list
     consistency/<base>/               consistency.py: these records against those of <base> (below)
 ```
@@ -273,8 +279,8 @@ Which outputs and how many lines:
   sparse outputs of another N, so an output a unit has covers all its pages; run it with the outputs it has.
 
 `score.py` writes `<benchmark>/score/lines/<kind>/<unit>/<list>.txt`, the unit's output on exactly the lines of a test
-list in the list's order and format, so a test list and a unit (or two units, or two record sets) can be compared side
-by side (e.g. `meld test_lists/<list>.test_list <benchmark>/score/lines/OCR/<unit>/<list>.txt`).
+list in the list's order, `<line> <text>` per row, so two units, or two record sets, can be compared side by side
+(e.g. `meld`).
 
 Nothing is computed twice: each cropper crops once and the OCR engines read its crops; an OCR engine that differs
 from another only in a higher `FILTER_CONFIDENT_LINES_THRESHOLD` is derived from the other's run (its lines without
@@ -378,7 +384,7 @@ the text change (also by the confidence of the characters), lost and added lines
 lines both output (what each engine says about the same input; the logit frames only between two models of the same
 kind, CTC or transformer; two charsets on the symbols both have, matched by character),
 the ALTO words, on the annotated lines the CER of both and its
-change (also modernized, as `score.py`: long s as s, a combining e as an umlaut, so that a change of transcription
+change (also modernized, as `score.py`: old letters and signs united, e.g. long s and s, so that a change of transcription
 convention is not read as worse reading), time and GPU memory new / base; per page list too. The report lists the annotated pages whose CER got worse
 and better most, and the pages that differ most by each of the stage's measures (`--pages-to-show`, 20 each), with
 what differs on them (the column `shown` of `pages.tsv` says by which). Whether the new engine is better is the CER on

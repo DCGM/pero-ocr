@@ -192,13 +192,13 @@ def pages_tsv(folder):
 
 
 def annotated(dataset):
-    """{page: {line_id: [(test list, reference)]}} of the benchmark's test lists, {} without them."""
+    """{page: {line_id: [(test list, Reference)]}} of the benchmark's test lists, {} without them."""
     if not dataset or not os.path.isdir(os.path.join(dataset, 'test_lists')):
         return {}
     out = defaultdict(lambda: defaultdict(list))
     for name, refs in load_lists(dataset).items():
-        for page, line_id, ref in refs:
-            out[page][line_id].append((name, ref))
+        for ref in refs:
+            out[ref.page][ref.line_id].append((name, ref))
     return out
 
 

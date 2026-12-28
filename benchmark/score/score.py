@@ -6,14 +6,15 @@
     python benchmark/score/score.py --benchmarks main        # only some benchmarks
     python benchmark/score/score.py --out ~/bench/try1       # the records of a free run (infer.py --out)
 
-Reads the records of each benchmark, <commit>/<benchmark>/ (or <out>/<benchmark>/), and <data>/<benchmark>/test_lists/
-(their format: references.py), writes <commit>/<benchmark>/score/: cer.tsv and report.md, and
+Reads the records of each benchmark, <commit>/<benchmark>/ (or <out>/<benchmark>/), and test_lines.tsv, test_lists/ and
+page_content.tsv of <data>/<benchmark>/ (their format: references.py), writes <commit>/<benchmark>/score/: cer.tsv,
+cer_by_content.tsv (by language and script) and report.md, and
 lines/<OCR or DECODER>/<unit>/<test list>.txt: the unit's output on exactly the lines of the test list, in its order
 and format, to compare with the test list (or another unit's) line by line, e.g. in meld. Run it again after more
 units were inferred; it scores whatever is there.
 
-A unit is scored on a test list when it holds every page of the list (the pages whose files it has); otherwise its
-score on that list is NA. Which pages were inferred is up to infer.py and its registry; this script does not read it.
+A unit is scored on a test list (a language, a script) when it holds every page of it (the pages whose files it has);
+otherwise its score there is NA. Which pages were inferred is up to infer.py and its registry; this script does not read it.
 
 This script finds the records, runs the scoring of each stage and writes the report. What a stage scores, its rows and
 report sections are in its own module next to it: ocr.py (OCR, DECODER: CER); common.py holds only what all use
@@ -35,17 +36,17 @@ sys.path.insert(1, os.path.dirname(HERE))  # benchmark/: records.py, references.
 import ocr  # noqa: E402
 from common import write_tsv  # noqa: E402
 from records import commit_folder  # noqa: E402
-from references import load_lists  # noqa: E402
+from references import load_content, load_lists  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 
 
-def write_report(path, commit, dataset_name, env, text_rows, lists):
+def write_report(path, commit, dataset_name, env, text_rows, content_rows, lists):
     lines = [f'# Benchmark {commit}: {dataset_name}', '',
              f"Python {env['python']}, torch {env['packages'].get('torch')}, GPU {env['gpu']}. "
              f"{len(lists)} test lists, {sum(len(v) for v in lists.values())} lines.", '',
              ]
-    lines += ocr.report(text_rows, lists)
+    lines += ocr.report(text_rows, content_rows, lists)
     with open(path, 'w') as f:
         f.write('\n'.join(lines) + '\n')
 
@@ -88,9 +89,10 @@ def main():
         lists = load_lists(dataset)
         out = os.path.join(records, 'score')
         os.makedirs(out, exist_ok=True)
-        text_rows = ocr.score(records, lists, out)
+        text_rows, content_rows = ocr.score(records, lists, load_content(dataset), out)
         write_tsv(os.path.join(out, 'cer.tsv'), text_rows)
-        write_report(os.path.join(out, 'report.md'), label, name, env, text_rows, lists)
+        write_tsv(os.path.join(out, 'cer_by_content.tsv'), content_rows)
+        write_report(os.path.join(out, 'report.md'), label, name, env, text_rows, content_rows, lists)
         print(os.path.join(out, 'report.md'))
 
 
