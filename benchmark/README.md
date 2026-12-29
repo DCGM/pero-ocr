@@ -46,19 +46,18 @@ A benchmark
   images/<page>.<ext>    the page images
   page_xml/<page>.xml    the input layout: the croppers crop its lines
   test_lines.tsv         optional, with test_lists/: the references for score.py (not read by infer.py), one row per
-                         text line: its name, page and texts
-  test_lists/            optional: the names of the lines of a test list, <name>.txt, one row per text line
+                         text line: its page, id and texts
+  test_lists/            optional: the lines of a test list, <name>.txt, one row per text line
   page_content.tsv       optional: the language and script of every page of the test lists, for the scores by them
   page_lists/            optional: the pages of a test list, <name>.page_list, one row per page: a registry restricts
                          a run evaluated on a test list to the page list of the same name
   metadata.tsv           optional: where each page comes from (read by neither script)
 ```
 
-A page is named by its file name. `test_lines.tsv` and `page_content.tsv` are tab separated, their first row names the
-columns. `test_lines.tsv` has `line` (`<page_id>-<line_id>.jpg`), `page_id`, `accurate` (the text as it is in the image)
-and `modern` (the same with old letters and signs united), `page_content.tsv` has `page_id`, `language` and `script`;
-other columns are not read. The page of a line is its `page_id`, it is never taken from the name of the line. The texts
-are only in `test_lines.tsv`, a test list has only names of lines.
+A page is named by its file name. `test_lines.tsv`, the test lists and `page_content.tsv` are tab separated, their
+first row names the columns, other columns are not read. `test_lines.tsv` has `page_id`, `line_id`, `accurate` (the text
+as it is in the image) and `modern` (the same with old letters and signs united), a test list only `page_id` and
+`line_id`, `page_content.tsv` has `page_id`, `language` and `script`.
 
 Only the pages are required. `infer.py` reads a page list only where the registry names one, and runs on every page
 otherwise. `score.py` scores only on test lists: a benchmark without them has nothing to score. `consistency.py` uses

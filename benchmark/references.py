@@ -2,10 +2,10 @@
 the language and script of its pages (<benchmark>/page_content.tsv), and the form the texts are compared in. score/
 scores against them, consistency/ measures the annotated lines on them.
 
-test_lines.tsv has one line per row, tab separated, the first row names the columns: line (<page_id>-<line_id>.jpg),
-page_id, accurate (the text as it is in the image) and modern (the same with old letters and signs united); other
-columns are not read. The page of a line is always its page_id, never guessed from the name of the line. A test list,
-<name>.txt, has only the names of its lines, one per row. page_content.tsv has the columns page_id, language and script.
+All are tab separated with one line or page per row, and the first row names the columns; other columns are not read.
+test_lines.tsv has page_id, line_id, accurate (the text as it is in the image) and modern (the same with old letters
+and signs united). A test list, <name>.txt, has only page_id and line_id. page_content.tsv has page_id, language and
+script.
 The texts are NFC with single spaces and no space at the start or end: clean(). modernize() unites old letters and
 signs, for the modernized CER.
 """
@@ -69,21 +69,19 @@ def load_lists(dataset):
     path = os.path.join(dataset, 'test_lines.tsv')
     references = {}
     for row in read_table(path):
-        name, page = row['line'], row['page_id']
-        if not (name.startswith(page + '-') and name.endswith('.jpg')):
-            sys.exit(f'{path}: {name} is not <page_id>-<line_id>.jpg of the page {page}')
-        references[name] = Reference(page, name[len(page) + 1:-len('.jpg')], row['accurate'], modernize(row['modern']))
+        page, line_id = row['page_id'], row['line_id']
+        references[page, line_id] = Reference(page, line_id, row['accurate'], modernize(row['modern']))
     folder = os.path.join(dataset, 'test_lists')
     lists = {}
     for f in sorted(os.listdir(folder)):
         if not f.endswith('.txt'):
             continue
-        with open(os.path.join(folder, f), encoding='utf-8') as lines:
-            names = [line.strip() for line in lines if line.strip() and not line.startswith('#')]
-        unknown = [name for name in names if name not in references]
+        ids = [(row['page_id'], row['line_id']) for row in read_table(os.path.join(folder, f))]
+        unknown = [line for line in ids if line not in references]
         if unknown:
-            sys.exit(f'{os.path.join(folder, f)}: {len(unknown)} lines are not in {path}, e.g. {unknown[0]}')
-        lists[f[:-len('.txt')]] = [references[name] for name in names]
+            sys.exit(f'{os.path.join(folder, f)}: {len(unknown)} lines are not in {path}, e.g. the line {unknown[0][1]} '
+                     f'of the page {unknown[0][0]}')
+        lists[f[:-len('.txt')]] = [references[line] for line in ids]
     return lists
 
 

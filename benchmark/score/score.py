@@ -9,8 +9,8 @@
 Reads the records of each benchmark, <commit>/<benchmark>/ (or <out>/<benchmark>/), and test_lines.tsv, test_lists/ and
 page_content.tsv of <data>/<benchmark>/ (their format: references.py), writes <commit>/<benchmark>/score/: cer.tsv,
 cer_by_content.tsv (by language and script) and report.md, and
-lines/<OCR or DECODER>/<unit>/<test list>.txt: the unit's output on exactly the lines of the test list, in its order
-and format, to compare with the test list (or another unit's) line by line, e.g. in meld. Run it again after more
+lines/<OCR or DECODER>/<unit>/<test list>.txt: "<page_id>-<line_id>.jpg <text>", the unit's output on exactly the
+lines of the test list, in its order, to compare with another unit's line by line, e.g. in meld. Run it again after more
 units were inferred; it scores whatever is there.
 
 A unit is scored on a test list (a language, a script) when it holds every page of it (the pages whose files it has);
