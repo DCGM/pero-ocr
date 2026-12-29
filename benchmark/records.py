@@ -97,7 +97,7 @@ def read_file(folder, sub, name):
 
 
 def line_key(page, line_id):
-    """The key of a line in the test lists."""
+    """The key of a line where the lines of all pages are together, only made from the ids and never taken apart."""
     return f'{page}-{line_id}.jpg'
 
 
